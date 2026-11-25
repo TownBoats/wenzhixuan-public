@@ -21,7 +21,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createModes, getMode } from '../src/agent/modes.js';
+import { composeTeaching, createModes, getMode } from '../src/agent/modes.js';
 import { runTeachingAgent } from '../src/agent/runTeachingAgent.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -72,7 +72,10 @@ function loadOptionPrompt() {
 function loadModes() {
   return createModes({
     normal: readFileSync(join(ROOT, 'src/agent/skills/normal.md'), 'utf8'),
-    socratic: readFileSync(join(ROOT, 'src/agent/skills/socratic.md'), 'utf8'),
+    socratic: composeTeaching(
+      readFileSync(join(ROOT, 'src/agent/skills/teaching-base.md'), 'utf8'),
+      readFileSync(join(ROOT, 'src/agent/skills/socratic.md'), 'utf8'),
+    ),
   });
 }
 

@@ -22,6 +22,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { jsonSchema, stepCountIs, tool } from 'ai';
 
+import { composeTeaching } from '../src/agent/modes.js';
 import { runModelTurn } from '../src/agent/modelAdapter.js';
 import { ASK_QUESTION_DESCRIPTION, ASK_QUESTION_INPUT_SCHEMA, validateAskQuestionInput } from '../src/agent/tools/askQuestion.js';
 import { createExplainCardTool } from '../src/agent/tools/explainCard.js';
@@ -184,7 +185,8 @@ function mergePlan(plan, input, studentTexts) {
 const safe = (value) =>
   String(value ?? '').split(API_KEY).join('****').split(BASE_URL).join('<endpoint>').replace(/https?:\/\/\S+/g, '<url>');
 
-const system = readFileSync(join(HERE, '../src/agent/skills/socratic.md'), 'utf8').trim() + PLAN_INSTRUCTIONS;
+const readSkill = (name) => readFileSync(join(HERE, '../src/agent/skills', name), 'utf8');
+const system = composeTeaching(readSkill('teaching-base.md'), readSkill('socratic.md')) + PLAN_INSTRUCTIONS;
 
 async function runTopic(key) {
   const inputs = TOPICS[key];

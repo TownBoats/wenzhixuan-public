@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 
-import { createModes } from '../../agent/modes.js';
+import { composeTeaching, createModes } from '../../agent/modes.js';
 import { useChatSession } from '../../hooks/useChatSession.js';
 
 const { act, create } = ReactTestRenderer;
@@ -18,7 +18,7 @@ const { act, create } = ReactTestRenderer;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const readSkill = (name) => readFileSync(new URL(`../../agent/skills/${name}`, import.meta.url), 'utf8');
-const modes = createModes({ normal: readSkill('normal.md'), socratic: readSkill('socratic.md') });
+const modes = createModes({ normal: readSkill('normal.md'), socratic: composeTeaching(readSkill('teaching-base.md'), readSkill('socratic.md')) });
 
 const config = { endpoint: 'https://example.invalid/v1', apiKey: 'x', model: 'demo' };
 const optionConfig = { endpoint: 'https://example.invalid/v1', apiKey: 'x', model: 'demo' };

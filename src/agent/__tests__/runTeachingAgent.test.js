@@ -14,14 +14,15 @@ import http from 'node:http';
 
 import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
 
-import { createModes, getMode } from '../modes.js';
+import { composeTeaching, createModes, getMode } from '../modes.js';
 import { resolveRunReason, runTeachingAgent } from '../runTeachingAgent.js';
 import { runModelTurn } from '../modelAdapter.js';
 
 /** Node 侧不能 import `modePrompts.js`（含 `?raw`），只能自己读 md 再装配。 */
+const readSkill = (name) => readFileSync(new URL(`../skills/${name}`, import.meta.url), 'utf8');
 const modes = createModes({
-  normal: readFileSync(new URL('../skills/normal.md', import.meta.url), 'utf8'),
-  socratic: readFileSync(new URL('../skills/socratic.md', import.meta.url), 'utf8'),
+  normal: readSkill('normal.md'),
+  socratic: composeTeaching(readSkill('teaching-base.md'), readSkill('socratic.md')),
 });
 
 const CONFIG = {

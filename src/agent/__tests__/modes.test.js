@@ -4,6 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import {
@@ -13,18 +14,23 @@ import {
   MODE_IDS,
   MODE_NORMAL,
   MODE_SOCRATIC,
+  STYLE_DIRECT,
   VISUALIZE_TOOL,
   buildSystemPrompt,
+  composeTeaching,
   createModes,
   getMode,
+  getModeForStyle,
   toolsForMode,
 } from '../modes.js';
 
 const readSkill = (name) => readFileSync(new URL(`../skills/${name}`, import.meta.url), 'utf8');
 
 const normalMd = readSkill('normal.md');
-const socraticMd = readSkill('socratic.md');
-const modes = createModes({ [MODE_NORMAL]: normalMd, [MODE_SOCRATIC]: socraticMd });
+const baseMd = readSkill('teaching-base.md');
+const socraticMd = composeTeaching(baseMd, readSkill('socratic.md'));
+const directMd = composeTeaching(baseMd, readSkill('direct.md'));
+const modes = createModes({ [MODE_NORMAL]: normalMd, [MODE_SOCRATIC]: socraticMd, [STYLE_DIRECT]: directMd });
 
 const fakeAskQuestion = { description: '假工具，仅用于装配测试' };
 const fakeVisualize = { description: '假可视化工具，仅用于装配测试' };
@@ -60,10 +66,11 @@ test('声明了工具却没有实现时抛错，不静默降级成无工具模�
   assert.throws(() => toolsForMode(mode), /没有提供实现/);
 });
 
-test('两份教学指令完全不出现 U+3016 / U+3017 字符', () => {
+test('各份教学指令完全不出现 U+3016 / U+3017 字符', () => {
   for (const [name, text] of [
     ['normal.md', normalMd],
     ['socratic.md', socraticMd],
+    ['direct.md', directMd],
   ]) {
     assert.equal(text.includes('\u3016'), false, `${name} 含 U+3016`);
     assert.equal(text.includes('\u3017'), false, `${name} 含 U+3017`);
@@ -92,6 +99,44 @@ test('system prompt 只由模式决定，外部塞不进自定义提示词', () 
   assert.equal(prompt, socraticMd.trim());
   assert.equal(prompt.includes('用户自定义提示词'), false);
   assert.deepEqual(Object.keys(modes), MODE_IDS);
+});
+
+test('追问的拼装结果与拆分前（1fae9f7 的 socratic.md）逐字相同', () => {
+  assert.equal(createHash('sha256').update(socraticMd).digest('hex'), '6eef8f0383335d9a5873da4136bc49e72ea2108ef65be6f7f94034ce2233d9d1');
+});
+
+test('直接教学：ID 与工具集合同追问，指令不同且不含工具名', () => {
+  const socratic = getModeForStyle(modes, MODE_SOCRATIC, undefined);
+  const direct = getModeForStyle(modes, MODE_SOCRATIC, STYLE_DIRECT);
+  assert.equal(socratic, modes[MODE_SOCRATIC]);
+  assert.equal(direct.id, MODE_SOCRATIC);
+  assert.deepEqual(direct.toolNames, socratic.toolNames);
+  assert.equal(direct.allowsQuestions, true);
+  assert.equal(buildSystemPrompt(direct), directMd);
+  for (const name of socratic.toolNames) assert.equal(directMd.includes(name), false, name);
+  for (const text of [socraticMd, directMd]) assert.equal(text.includes('<!-- slot'), false);
+  assert.equal(directMd.includes('不要直接给出最终答案'), false);
+});
+
+test('教学方式：normal 不区分；未装配或未知时抛错', () => {
+  assert.equal(getModeForStyle(modes, MODE_NORMAL, STYLE_DIRECT), modes[MODE_NORMAL]);
+  assert.throws(() => getModeForStyle(modes, MODE_SOCRATIC, 'lecture'), /没有教学方式/);
+  const bare = createModes({ [MODE_NORMAL]: normalMd, [MODE_SOCRATIC]: socraticMd });
+  assert.throws(() => getModeForStyle(bare, MODE_SOCRATIC, STYLE_DIRECT), /没有教学方式/);
+  assert.throws(
+    () => createModes({ [MODE_NORMAL]: normalMd, [MODE_SOCRATIC]: socraticMd, [STYLE_DIRECT]: ' ' }),
+    /教学指令为空/,
+  );
+});
+
+test('拼装：CRLF 与 LF 一致；片段缺失、多余或重复时抛错', () => {
+  const base = '<!-- slot: a -->\n共用';
+  assert.equal(composeTeaching(base, '<!-- slot: a -->\n甲'), '甲\n共用');
+  assert.equal(composeTeaching(base.replace('\n', '\r\n'), '<!-- slot: a -->\r\n甲'), '甲\n共用');
+  assert.throws(() => composeTeaching(base, '<!-- slot: b -->\n乙'), /缺少片段 a/);
+  assert.throws(() => composeTeaching(base, '<!-- slot: a -->\n甲\n<!-- slot: b -->\n乙'), /未使用的片段 b/);
+  assert.throws(() => composeTeaching(base, '<!-- slot: a -->\n甲\n<!-- slot: a -->\n乙'), /重复/);
+  assert.throws(() => composeTeaching(base, '多余\n<!-- slot: a -->\n甲'), /多余内容/);
 });
 
 test('未知模式 ID 抛错，不返回 undefined', () => {

@@ -1,8 +1,7 @@
 # 当前交接
 
-更新时间：2026-11-25。分支 `dev`，基准 `79f4800`；`a18d017` 已推送 dev 与 main，Vercel success，
-生产域名返回 200，未做页面功能验证。一期文档与历史事项清理已提交 dev；T1–T3 已提交 dev。
-推送状态与哈希以 Git 为准。
+更新时间：2026-11-25。分支 `dev`，基准 `1fae9f7`（教学一期 T1–T6），已推送 dev 与 main（快进），
+Vercel 状态 success；线上未做页面功能验证。后续推送状态与哈希以 Git 为准。
 
 ## 1. 当前状态
 
@@ -31,9 +30,14 @@
 
 - T6 已跑完、修复前 3 项、用户已验收（[结果与遗留](tasks/teaching-phase1/evaluation-2026-11-25.md)）；手写提示放宽后未用真实模型重跑。
 
-下一动作：一期 T1–T6 均已验收，dev 未推送；是否推送、合并及启动二期由用户决定。
+- [教学二期](tasks/teaching-phase2/README.md)（直接教学随时开关、左讲解右问题）：D1–D9 已定（均取建议 A），ADR-006 已接受；U1 直接教学指令与[探针](tasks/teaching-phase2/direct-probe-2026-11-25.md)已实现、用户已验收；U2 开关进行中。
+
+下一动作：实现 U2 开关并交用户验收。每项用户说“通过”后提交，推送与合并只按明确要求。
 
 ## 3. 验证证据
+
+2026-11-25 二期开工基线（`1fae9f7`，仅文档有改动，Windows / Node v22.22.1）：单元测试 286/286、`session-loop` 17/17；未跑 eslint、构建、浏览器或真实模型。
+U1 后（同日，未提交）：单元测试 290/290、`session-loop` 17/17、改动文件 eslint、`vite build` 通过；DeepSeek `deepseek-flash` 探针 12/12 轮两次；界面未改，未跑浏览器。
 
 文档整理轮（2026-11-24，`391499b` + 工作区，后提交为 `a18d017`，Windows）：单元测试 226/226 退出正常、两份源码 eslint 通过、
 `session-loop` 17/17、`vite build` 成功（大 chunk 提示保留）、Markdown 相对链接无断链、
@@ -70,7 +74,7 @@ B-04 的 MutationObserver 错误：`src` 中无此调用，来源仍未定位；
 - [文档导航](README.md)、[Harness 方法](harness/README.md)
 - [现行业务与架构](knowledge/agent-upgrade.md)、[阶段总结](knowledge/agent-upgrade-summary.md)
 - [ADR-002：完整文件备份](decisions/ADR-002-data-backup.md)
-- [ADR-003：教学状态与引用](decisions/ADR-003-teaching-state.md)、[ADR-004：直接引导](decisions/ADR-004-direct-guidance.md)（提议）、[ADR-005：重试作废旧题](decisions/ADR-005-retry-supersedes-questions.md)
+- [ADR-003：教学状态与引用](decisions/ADR-003-teaching-state.md)、[ADR-004：直接引导](decisions/ADR-004-direct-guidance.md)（提议）、[ADR-005：重试作废旧题](decisions/ADR-005-retry-supersedes-questions.md)、[ADR-006：教学方式字段](decisions/ADR-006-teaching-style.md)
 - [改动点整理（2026-11-24）](tasks/improvement-points-2026-11-24.md)
 - [测试保活与上下文实测验证](tasks/context-usage-2026-11-21.md)
 - [文本导出验证](tasks/conversation-text-export-2026-11-14.md)、[旧单条 JSON 验证](tasks/single-conversation-export-2026-11-14.md)

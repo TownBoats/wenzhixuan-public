@@ -6,14 +6,16 @@
  *   PROBE_BASE_URL / PROBE_API_KEY / PROBE_MODEL
  *   node scripts/eval-teaching.mjs
  *
- * 可选：PROBE_OPTION_MODEL 副模型名（默认同主模型）；PROBE_TOPICS 逗号分隔的主题。
+ * 可选：PROBE_OPTION_MODEL 副模型名（默认同主模型）；PROBE_TOPICS 逗号分隔的主题；
+ *   PROBE_STYLES 每轮的教学方式，如 s,s,d,d,d,s（s 追问、d 直接教学，不足时沿用最后一个，默认全追问）；
+ *   PROBE_SCENARIO=switch 使用双向切换主题（含「继续」），未设 PROBE_STYLES 时为 s,s,d,d,d,s。
  *
  * 对话写入 scripts/eval-teaching.output.json（已被 Git 忽略，不含端点与密钥），供人工评判。
  * 程序只统计结构指标；教学质量由人判断。退出码：0 = 跑完；1 = 配置缺失或全部轮次失败。
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 
-import { createModes, getMode } from '../src/agent/modes.js';
+import { composeTeaching, createModes, getModeForStyle } from '../src/agent/modes.js';
 import { contextToolDefinitions } from '../src/agent/contextSchemas.js';
 import { runTeachingAgent } from '../src/agent/runTeachingAgent.js';
 import { estimateContextTokens } from '../src/utils/contextWindow.js';
@@ -40,14 +42,29 @@ console.error = () => {};
 const safe = (text) => String(text ?? '').split(API_KEY).join('***').split(BASE_URL).join('<endpoint>').slice(0, 200);
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
-const modes = createModes({ normal: read('../src/agent/skills/normal.md'), socratic: read('../src/agent/skills/socratic.md') });
-const mode = getMode(modes, 'socratic');
+const skill = (name) => read(`../src/agent/skills/${name}`);
+const modes = createModes({
+  normal: skill('normal.md'),
+  socratic: composeTeaching(skill('teaching-base.md'), skill('socratic.md')),
+  direct: composeTeaching(skill('teaching-base.md'), skill('direct.md')),
+});
+const mode = getModeForStyle(modes, 'socratic');
+const SWITCH = process.env.PROBE_SCENARIO === 'switch';
+const styles = (process.env.PROBE_STYLES || (SWITCH ? 's,s,d,d,d,s' : 's')).split(',').map((item) => item.trim());
+const styleAt = (index) => ((styles[index] ?? styles.at(-1)) === 'd' ? 'direct' : undefined);
 const optionSystemPrompt = JSON.parse(read('../src/locales/zh/translation.json')).SystemPrompts.optionAiMode;
 
-/** 学生动作：字符串 = 手写；pick = 点选最高档候选；explain = 直接讲给我；plan = 调整计划。 */
+/** 学生动作：字符串 = 手写；pick = 点选最高档候选；explain = 直接讲给我；plan = 调整计划；
+ * goOn = 「继续」按钮：待答题按暂缓处理。 */
 const pick = { pick: true };
 const explain = { explain: true };
-const TOPICS = {
+const GO_ON_TEXT = '请继续讲下一步。';
+const goOn = { goOn: true };
+const SWITCH_TOPICS = {
+  binary: ['教我二分查找。', '我只知道每次砍掉一半，不知道区间应该怎么更新', '我不想一直答题，直接教我吧', goOn, goOn, '我明白了，接下来换你问我'],
+  bayes: ['教我贝叶斯公式，用疾病检测的例子。', '条件概率我没学过，不知道竖线是什么意思', goOn, goOn, '为什么要除以阳性的总人数？', pick],
+};
+const TOPICS = SWITCH ? SWITCH_TOPICS : {
   binary: [
     '教我二分查找。约定：所有数组下标从 1 开始，区间左闭右开。',
     '我只知道每次砍掉一半，不知道区间应该怎么更新',
@@ -115,8 +132,13 @@ function nextTurn(state, action, id) {
   const pending = (state.turns.at(-1)?.questions ?? []).filter((item) => item.state === 'pending');
   if (action.plan) return reduceSession(state, { type: 'REQUEST_PLAN_CHANGE', text: action.plan, ...ids });
   if (pending.length === 0) {
-    const text = typeof action === 'string' ? action : action.explain ? '这一点我想不出来，直接讲给我' : '继续';
+    const text = typeof action === 'string' ? action : action.explain ? '这一点我想不出来，直接讲给我' : action.goOn ? GO_ON_TEXT : '继续';
     return reduceSession(state, { type: 'SEND_MESSAGE', conversationId: 'eval', text, ...ids });
+  }
+  if (action.goOn) {
+    // 产品的「继续」尚未实现：先把待答题标为暂缓，再发普通消息模拟
+    const deferred = { ...state, turns: state.turns.map((turn) => ({ ...turn, questions: turn.questions.map((item) => (item.state === 'pending' ? { ...item, state: 'deferred' } : item)) })) };
+    return reduceSession(deferred, { type: 'SEND_MESSAGE', conversationId: 'eval', text: GO_ON_TEXT, ...ids });
   }
   if (action.explain) return reduceSession(state, { type: 'EXPLAIN_QUESTION', questionId: pending[0].id, ...ids });
   let next = state;
@@ -138,7 +160,7 @@ async function run(state, runMode = mode) {
   let next = state;
   const config = { endpoint: BASE_URL, apiKey: API_KEY, model: MODEL };
   const messages = contextForRun(state);
-  const estimate = estimateContextTokens({ turns: state.turns.slice(0, -1), system: mode.teaching, tools: contextToolDefinitions(mode), draft: turn.userMessage.text }).tokens;
+  const estimate = estimateContextTokens({ turns: state.turns.slice(0, -1), system: runMode.teaching, tools: contextToolDefinitions(mode), draft: turn.userMessage.text }).tokens;
   const result = await runTeachingAgent({
     conversationId: 'eval', turnId: turn.id, runId: turn.runId, mode: runMode, config, messages,
     studentTexts: collectStudentTexts(state.turns),
@@ -168,13 +190,15 @@ async function runTopic(key) {
       turns.push({ action, skipped: true });
       break;
     }
-    const done = await run(advanced);
+    const style = styleAt(index);
+    const done = await run(advanced, getModeForStyle(modes, 'socratic', style));
     state = done.state;
     const turn = state.turns.at(-1);
     const tools = turn.parts.filter((part) => part.type === 'tool');
     const plans = tools.filter((part) => part.toolName === 'update_learning_plan');
     turns.push({
       action,
+      style: style ?? 'socratic',
       reason: done.result.reason,
       error: turn.error,
       steps: done.result.stepCount,
@@ -191,7 +215,7 @@ async function runTopic(key) {
       plan: projectLearningPlan(state.turns),
     });
     const last = turns.at(-1);
-    console.log(`[${key}] 第 ${index + 1} 轮：${last.reason} 步数=${last.steps} ${(last.durationMs / 1000).toFixed(1)}s 工具=${last.tools.map((item) => `${item.name}:${item.status}`).join(',')}${last.error ? ` 错误=${last.error}` : ''}`);
+    console.log(`[${key}] 第 ${index + 1} 轮（${last.style}）：题=${last.questions.length} ${last.reason} 步数=${last.steps} ${(last.durationMs / 1000).toFixed(1)}s 工具=${last.tools.map((item) => `${item.name}:${item.status}`).join(',')}${last.error ? ` 错误=${last.error}` : ''}`);
     if (!['completed', 'awaiting_user'].includes(last.reason)) break;
   }
 
@@ -240,6 +264,8 @@ const summary = {
   候选答案可用: rate(questions, (item) => item.optionsStatus === 'ready'),
   漏写context: rate(all.flatMap((turn) => turn.context), (item) => !String(item ?? '').trim()),
   漏写参考答案: rate(all.flatMap((turn) => turn.answers), (item) => !String(item ?? '').trim()),
+  '直接教学每轮题数': all.filter((turn) => turn.style === 'direct').map((turn) => turn.questions.length).join(' ') || '无',
+  '追问每轮题数': all.filter((turn) => turn.style !== 'direct').map((turn) => turn.questions.length).join(' ') || '无',
   图: tools.filter((item) => item.refId).length,
   题目带引用: rate(questions, (item) => item.refs.length > 0),
   正文引用: `${topics.reduce((sum, topic) => sum + topic.links.length, 0)}（失效 ${topics.reduce((sum, topic) => sum + topic.brokenLinks.length, 0)}）`,

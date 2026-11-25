@@ -5,12 +5,15 @@
  * `modes.js` 保持为纯函数。测试导入 `modes.js`，不经过这里。
  */
 import normalMd from './skills/normal.md?raw';
+import baseMd from './skills/teaching-base.md?raw';
 import socraticMd from './skills/socratic.md?raw';
-import { createModes, MODE_NORMAL, MODE_SOCRATIC } from './modes.js';
+import directMd from './skills/direct.md?raw';
+import { composeTeaching, createModes, MODE_NORMAL, MODE_SOCRATIC, STYLE_DIRECT } from './modes.js';
 
 export const MODES = createModes({
   [MODE_NORMAL]: normalMd,
-  [MODE_SOCRATIC]: socraticMd,
+  [MODE_SOCRATIC]: composeTeaching(baseMd, socraticMd),
+  [STYLE_DIRECT]: composeTeaching(baseMd, directMd),
 });
 
 export default MODES;

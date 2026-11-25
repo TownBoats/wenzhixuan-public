@@ -64,7 +64,7 @@ sequenceDiagram
 | 状态与投影 | `src/utils/conversationState.js` | 纯 reducer、上下文组装、展示投影、派生运行状态 |
 | 运行编排 | `src/agent/runTeachingAgent.js` | 三工具装配、预算、并发、停止条件与结束原因 |
 | 模型适配 | `src/agent/modelAdapter.js` | 端点规范化、SDK 流事件转换、取消/超时、两处标记清洗 |
-| 模式与教学 | `src/agent/modes.js`、`modePrompts.js`、`skills/*.md` | 显式模式与工具集合；只有装配入口使用 Vite raw 导入 |
+| 模式与教学 | `src/agent/modes.js`、`modePrompts.js`、`skills/*.md` | 显式模式与工具集合；只有装配入口使用 Vite raw 导入。教学指令 = `teaching-base.md` + 方式片段（`socratic.md` 追问 / `direct.md` 直接教学），直接教学暂无界面入口 |
 | 工具与副模型 | `src/agent/tools/`、`services/generateAnswerOptions.js` | 输入校验、幂等、候选生成或本地结果构建 |
 | 持久化 | `historyStore.js`、`historyV1.js`、`useConversationHistory.js` | 存储清洗、v1 投影、启动恢复、保存与列表 |
 | 展示 | MessageContent/ToolCallCard/QuestionGroup/AnswerCard/VisualizeCard/ExplainCard | 渲染数据和回调，工具卡不执行工具 |

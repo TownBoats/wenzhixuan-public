@@ -24,6 +24,9 @@ export const MODE_NORMAL = 'normal';
 /** 唯一对用户可见的教学模式。 */
 export const MODE_SOCRATIC = 'socratic';
 
+/** 教学方式：缺省为追问，`direct` 为直接教学。它不是模式，工具集合与模式 ID 不变。 */
+export const STYLE_DIRECT = 'direct';
+
 export const MODE_IDS = Object.freeze([MODE_NORMAL, MODE_SOCRATIC]);
 
 /** 每种模式允许注册的工具名（顺序即声明顺序）。 */
@@ -37,12 +40,52 @@ const TOOL_NAMES_BY_MODE = Object.freeze({
   ]),
 });
 
+const SLOT_LINE = /^<!-- slot: ([a-z]+) -->$/;
+
+/** 把 slot 标记行分段的文本读成 { 名字: 内容 }。 */
+function parseSlots(text) {
+  const slots = new Map();
+  let current = null;
+  for (const line of text.replaceAll('\r\n', '\n').split('\n')) {
+    const name = SLOT_LINE.exec(line)?.[1];
+    if (name) {
+      if (slots.has(name)) throw new Error('modes: 教学指令片段 ' + name + ' 重复');
+      current = [];
+      slots.set(name, current);
+    } else if (current) {
+      current.push(line);
+    } else if (line.trim()) {
+      throw new Error('modes: 教学指令片段之前有多余内容');
+    }
+  }
+  return new Map([...slots].map(([name, lines]) => [name, lines.join('\n').trim()]));
+}
+
+/**
+ * 共用教学指令 + 某种教学方式的片段 → 完整教学指令。
+ * 槽位与片段必须一一对应，缺失或多余都抛错。
+ */
+export function composeTeaching(base, styleText) {
+  const slots = parseSlots(styleText);
+  const used = new Set();
+  const lines = base.replaceAll('\r\n', '\n').split('\n').map((line) => {
+    const name = SLOT_LINE.exec(line)?.[1];
+    if (!name) return line;
+    if (!slots.get(name)) throw new Error('modes: 教学指令缺少片段 ' + name);
+    used.add(name);
+    return slots.get(name);
+  });
+  const extra = [...slots.keys()].filter((name) => !used.has(name));
+  if (extra.length > 0) throw new Error('modes: 教学指令有未使用的片段 ' + extra.join(' / '));
+  return lines.join('\n').trim();
+}
+
 /**
  * 造一个模式对象。
  * `allowsQuestions` 是给工具执行层用的判据（`ask_question` 的 `mode_not_allowed`），
  * 与「注册了哪些工具」分开：注册是装配事实，允许与否是业务规则。
  */
-function createMode({ id, teaching, toolNames, allowsQuestions }) {
+function createMode({ id, teaching, toolNames, allowsQuestions, styles }) {
   if (typeof teaching !== 'string' || !teaching.trim()) {
     throw new Error(`modes: 模式 ${id} 的教学指令为空`);
   }
@@ -51,13 +94,15 @@ function createMode({ id, teaching, toolNames, allowsQuestions }) {
     teaching: teaching.trim(),
     toolNames: Object.freeze([...toolNames]),
     allowsQuestions: Boolean(allowsQuestions),
+    ...(styles ? { styles: Object.freeze(styles) } : {}),
   });
 }
 
 /**
  * 装配全部模式。教学指令由调用方注入，本函数不关心它从哪来。
  *
- * @param {{ normal: string, socratic: string }} teachings 各模式的 Markdown 原文
+ * @param {{ normal: string, socratic: string, direct?: string }} teachings
+ *   各模式的完整教学指令；`direct` 是 socratic 模式的直接教学版本
  * @returns {{ normal: Object, socratic: Object }}
  */
 export function createModes(teachings) {
@@ -66,11 +111,16 @@ export function createModes(teachings) {
   }
   const modes = {};
   for (const id of MODE_IDS) {
-    modes[id] = createMode({
+    const spec = {
       id,
       teaching: teachings[id],
       toolNames: TOOL_NAMES_BY_MODE[id],
       allowsQuestions: id === MODE_SOCRATIC,
+    };
+    const hasDirect = id === MODE_SOCRATIC && teachings[STYLE_DIRECT] !== undefined;
+    modes[id] = createMode({
+      ...spec,
+      styles: hasDirect ? { [STYLE_DIRECT]: createMode({ ...spec, teaching: teachings[STYLE_DIRECT] }) } : null,
     });
   }
   return Object.freeze(modes);
@@ -83,6 +133,18 @@ export function getMode(modes, id) {
     throw new Error(`modes: 未知模式 ${id}（可用：${MODE_IDS.join(' / ')}）`);
   }
   return mode;
+}
+
+/**
+ * 取模式在某种教学方式下的版本：ID 与工具集合相同，只有教学指令不同。
+ * 没有方式即追问；`normal` 不区分方式；要求的方式没有装配时抛错，不静默退回追问。
+ */
+export function getModeForStyle(modes, id, style) {
+  const mode = getMode(modes, id);
+  if (!style || id !== MODE_SOCRATIC) return mode;
+  const variant = mode.styles?.[style];
+  if (!variant) throw new Error(`modes: 模式 ${id} 没有教学方式 ${style}`);
+  return variant;
 }
 
 /**
