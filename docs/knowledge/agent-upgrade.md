@@ -64,12 +64,14 @@ sequenceDiagram
 | 状态与投影 | `src/utils/conversationState.js` | 纯 reducer、上下文组装、展示投影、派生运行状态 |
 | 运行编排 | `src/agent/runTeachingAgent.js` | 三工具装配、预算、并发、停止条件与结束原因 |
 | 模型适配 | `src/agent/modelAdapter.js` | 端点规范化、SDK 流事件转换、取消/超时、两处标记清洗 |
-| 模式与教学 | `src/agent/modes.js`、`modePrompts.js`、`skills/*.md` | 显式模式与工具集合；只有装配入口使用 Vite raw 导入。教学指令 = `teaching-base.md` + 方式片段（`socratic.md` 追问 / `direct.md` 直接教学），直接教学暂无界面入口 |
+| 模式与教学 | `src/agent/modes.js`、`modePrompts.js`、`skills/*.md` | 显式模式与工具集合；只有装配入口使用 Vite raw 导入。教学指令 = `teaching-base.md` + 方式片段（`socratic.md` 追问 / `direct.md` 直接教学） |
 | 工具与副模型 | `src/agent/tools/`、`services/generateAnswerOptions.js` | 输入校验、幂等、候选生成或本地结果构建 |
 | 持久化 | `historyStore.js`、`historyV1.js`、`useConversationHistory.js` | 存储清洗、v1 投影、启动恢复、保存与列表 |
 | 展示 | MessageContent/ToolCallCard/QuestionGroup/AnswerCard/VisualizeCard/ExplainCard | 渲染数据和回调，工具卡不执行工具 |
 
 `normal` 模式注册零工具；`socratic` 注册 `update_learning_plan`、`ask_question`、`visualize`、`explain_card`。用户可见的模式切换控件已裁剪，代码中存在 normal 不代表当前 UI 有可操作入口。
+
+教学方式不是模式：会话与轮次各有可选字段 `teachingStyle`（只存 `direct`，缺失即追问）。会话字段决定之后新建的轮次，运行与重试取该轮字段；切换命令任何时候可用、不起运行。“继续”只在直接教学下可用，来源 `continue`，待答题暂缓，不算学生原话。见 [ADR-006](../decisions/ADR-006-teaching-style.md)。
 
 主教学指令由模式决定，旧 `mainAgentPrompt` 不自动合入。候选答案提示词仍从配置读取；迁移通知保留关闭状态，但旧入口文案需要修正。
 

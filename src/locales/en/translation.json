@@ -97,6 +97,14 @@
         "concept": "Explanation: {{title}}",
         "back": "Go back"
       },
+      "style": {
+        "label": "Teaching style",
+        "socratic": "Socratic",
+        "direct": "Direct",
+        "nextTurn": "Applies next turn",
+        "continue": "Continue",
+        "continueHint": "Unanswered questions are set aside and the lesson moves on"
+      },
       "plan": {
         "title": "Learning plan",
         "toggle": "View learning plan",

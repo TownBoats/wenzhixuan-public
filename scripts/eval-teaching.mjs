@@ -58,7 +58,6 @@ const optionSystemPrompt = JSON.parse(read('../src/locales/zh/translation.json')
  * goOn = 「继续」按钮：待答题按暂缓处理。 */
 const pick = { pick: true };
 const explain = { explain: true };
-const GO_ON_TEXT = '请继续讲下一步。';
 const goOn = { goOn: true };
 const SWITCH_TOPICS = {
   binary: ['教我二分查找。', '我只知道每次砍掉一半，不知道区间应该怎么更新', '我不想一直答题，直接教我吧', goOn, goOn, '我明白了，接下来换你问我'],
@@ -130,15 +129,11 @@ function contextForRun(state) {
 function nextTurn(state, action, id) {
   const ids = { turnId: `t${id}`, runId: `r${id}`, mode: 'socratic' };
   const pending = (state.turns.at(-1)?.questions ?? []).filter((item) => item.state === 'pending');
+  if (action.goOn) return reduceSession(state, { type: 'CONTINUE_TEACHING', ...ids });
   if (action.plan) return reduceSession(state, { type: 'REQUEST_PLAN_CHANGE', text: action.plan, ...ids });
   if (pending.length === 0) {
-    const text = typeof action === 'string' ? action : action.explain ? '这一点我想不出来，直接讲给我' : action.goOn ? GO_ON_TEXT : '继续';
+    const text = typeof action === 'string' ? action : action.explain ? '这一点我想不出来，直接讲给我' : '继续';
     return reduceSession(state, { type: 'SEND_MESSAGE', conversationId: 'eval', text, ...ids });
-  }
-  if (action.goOn) {
-    // 产品的「继续」尚未实现：先把待答题标为暂缓，再发普通消息模拟
-    const deferred = { ...state, turns: state.turns.map((turn) => ({ ...turn, questions: turn.questions.map((item) => (item.state === 'pending' ? { ...item, state: 'deferred' } : item)) })) };
-    return reduceSession(deferred, { type: 'SEND_MESSAGE', conversationId: 'eval', text: GO_ON_TEXT, ...ids });
   }
   if (action.explain) return reduceSession(state, { type: 'EXPLAIN_QUESTION', questionId: pending[0].id, ...ids });
   let next = state;
@@ -185,13 +180,14 @@ async function runTopic(key) {
   let state = createInitialState({ conversationId: 'eval', mode: 'socratic' });
   const turns = [];
   for (const [index, action] of TOPICS[key].entries()) {
+    const style = styleAt(index);
+    state = reduceSession(state, { type: 'CHANGE_TEACHING_STYLE', teachingStyle: style });
     const advanced = nextTurn(state, action, `${key}${index}`);
     if (!advanced || advanced === state) {
       turns.push({ action, skipped: true });
       break;
     }
-    const style = styleAt(index);
-    const done = await run(advanced, getModeForStyle(modes, 'socratic', style));
+    const done = await run(advanced, getModeForStyle(modes, 'socratic', advanced.turns.at(-1).teachingStyle));
     state = done.state;
     const turn = state.turns.at(-1);
     const tools = turn.parts.filter((part) => part.type === 'tool');

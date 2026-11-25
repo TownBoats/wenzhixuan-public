@@ -1,7 +1,7 @@
 # 教学引擎二期：任务契约
 
-日期：2026-11-25。源码基准：`1fae9f7`。状态：D1–D9 已定（全部按建议 A）；U1 已实现、用户已验收（“通过”）；U2 进行中。
-实施细节：[任务与判据](TASKS.md)。决策：[ADR-006 教学方式字段](../../decisions/ADR-006-teaching-style.md)（已接受，未实施）。
+日期：2026-11-25。源码基准：`1fae9f7`。状态：D1–D9 已定（全部按建议 A）；U1 已实现、用户已验收（“通过”）；U2 已实现、用户已验收；U3 进行中。
+实施细节：[任务与判据](TASKS.md)。决策：[ADR-006 教学方式字段](../../decisions/ADR-006-teaching-style.md)（已接受）。
 来源：[一期契约](../teaching-phase1/README.md) §7、[一期评估](../teaching-phase1/evaluation-2026-11-25.md)、[改动点整理](../improvement-points-2026-11-24.md)。
 
 ## 1. 目标

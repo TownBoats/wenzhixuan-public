@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 
-import { MODE_SOCRATIC } from '../agent/modes.js';
+import { MODE_SOCRATIC, getModeForStyle } from '../agent/modes.js';
 import { runTeachingAgent } from '../agent/runTeachingAgent.js';
 import {
   buildModelContext,
@@ -130,7 +130,14 @@ export function useChatSession({
    */
   const startRun = useCallback(
     async ({ turnId, runId, messages }) => {
-      const modeObject = modesRef.current?.[stateRef.current.mode];
+      // 取该轮记录的方式：生成中切换不影响本轮，重试沿用原方式
+      const style = stateRef.current.turns.find((turn) => turn.id === turnId)?.teachingStyle;
+      let modeObject = null;
+      try {
+        modeObject = getModeForStyle(modesRef.current, stateRef.current.mode, style);
+      } catch {
+        // 装配缺失：下面以失败收尾
+      }
       if (!modeObject) {
         apply({
           type: 'RUN_FINISHED',
@@ -288,6 +295,21 @@ export function useChatSession({
     [apply, startRun],
   );
 
+  /** 直接教学的「继续」：立即起新一轮，待答题暂缓。 */
+  const continueTeaching = useCallback(() => {
+    const turnId = createId();
+    const runId = createId();
+    const nextState = apply({ type: 'CONTINUE_TEACHING', turnId, runId, mode: stateRef.current.mode });
+    if (!nextState) return null;
+    return startRun({ turnId, runId, messages: contextForRun(nextState) });
+  }, [apply, startRun]);
+
+  /** 切换教学方式（`direct` 或空）：不起运行，下一轮生效。 */
+  const changeTeachingStyle = useCallback(
+    (teachingStyle) => Boolean(apply({ type: 'CHANGE_TEACHING_STYLE', teachingStyle })),
+    [apply],
+  );
+
   /**
    * 只重试最后一轮：换新 `runId` 重跑，旧内容保留到新运行产出。
    * 重试的上下文由「该轮之前的已完成 turn + 该轮自己的用户消息」组成。
@@ -327,6 +349,7 @@ export function useChatSession({
         type: 'OPEN_CONVERSATION',
         conversationId: record?.conversationId ?? record?.id ?? null,
         mode: record?.mode ?? stateRef.current.mode,
+        teachingStyle: record?.teachingStyle,
         turns: record?.turns ?? [],
       });
     },
@@ -366,6 +389,9 @@ export function useChatSession({
     // ── 数据（只读投影，页面不持有任何可写状态）──
     conversationId: view.conversationId,
     mode: view.mode,
+    teachingStyle: view.teachingStyle,
+    styleChangePending: view.styleChangePending,
+    canContinue: view.canContinue,
     turns: view.turns,
     renderedTurns,
     learningPlan,
@@ -384,6 +410,8 @@ export function useChatSession({
     skipQuestion,
     explainQuestion,
     requestPlanChange,
+    continueTeaching,
+    changeTeachingStyle,
     cancelRun,
     retryLastTurn,
     setMode,

@@ -30,14 +30,15 @@ Vercel 状态 success；线上未做页面功能验证。后续推送状态与�
 
 - T6 已跑完、修复前 3 项、用户已验收（[结果与遗留](tasks/teaching-phase1/evaluation-2026-11-25.md)）；手写提示放宽后未用真实模型重跑。
 
-- [教学二期](tasks/teaching-phase2/README.md)（直接教学随时开关、左讲解右问题）：D1–D9 已定（均取建议 A），ADR-006 已接受；U1 直接教学指令与[探针](tasks/teaching-phase2/direct-probe-2026-11-25.md)已实现、用户已验收；U2 开关进行中。
+- [教学二期](tasks/teaching-phase2/README.md)（直接教学随时开关、左讲解右问题）：D1–D9 已定（均取建议 A），ADR-006 已接受；U1 直接教学指令与[探针](tasks/teaching-phase2/direct-probe-2026-11-25.md)已实现、用户已验收并提交（`5aaae13`，未推送）；U2 开关与“继续”已实现、用户已验收；U3 进行中。
 
-下一动作：实现 U2 开关并交用户验收。每项用户说“通过”后提交，推送与合并只按明确要求。
+下一动作：实现 U3 双栏骨架并交用户验收。每项用户说“通过”后提交，推送与合并只按明确要求。
 
 ## 3. 验证证据
 
 2026-11-25 二期开工基线（`1fae9f7`，仅文档有改动，Windows / Node v22.22.1）：单元测试 286/286、`session-loop` 17/17；未跑 eslint、构建、浏览器或真实模型。
-U1 后（同日，未提交）：单元测试 290/290、`session-loop` 17/17、改动文件 eslint、`vite build` 通过；DeepSeek `deepseek-flash` 探针 12/12 轮两次；界面未改，未跑浏览器。
+U2 后（同日）：单元测试 301/301、`session-loop` 17/17、eslint、`vite build`、浏览器模拟接口检查通过，真实模型 1 主题 6/6 轮。
+U1 后（同日，`5aaae13`）：单元测试 290/290、`session-loop` 17/17、改动文件 eslint、`vite build` 通过；DeepSeek `deepseek-flash` 探针 12/12 轮两次；界面未改，未跑浏览器。
 
 文档整理轮（2026-11-24，`391499b` + 工作区，后提交为 `a18d017`，Windows）：单元测试 226/226 退出正常、两份源码 eslint 通过、
 `session-loop` 17/17、`vite build` 成功（大 chunk 提示保留）、Markdown 相对链接无断链、

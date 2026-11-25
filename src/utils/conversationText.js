@@ -67,7 +67,7 @@ function readableLegacyContent(content) {
 }
 
 /** A reading projection of dialogue and ready diagram sources, without configuration or protocol metadata. */
-export function formatConversationText(record, { user = '我', assistant = '问知轩', skipped = '跳过', explain = '请直接讲解', deferred = '暂未作答', untitled = '对话记录' } = {}) {
+export function formatConversationText(record, { user = '我', assistant = '问知轩', skipped = '跳过', explain = '请直接讲解', deferred = '暂未作答', goOn = '继续', untitled = '对话记录' } = {}) {
   const blocks = [];
   const say = (role, value) => {
     const text = plainText(value);
@@ -80,8 +80,9 @@ export function formatConversationText(record, { user = '我', assistant = '问�
         && previousQuestions.every((question) => ['answered', 'skipped'].includes(question?.state));
       if (!isRepeatedSummary) {
         // 调整计划的消息只取学生原话，答案汇总在上一轮已按题导出
-        const value = turn?.userMessage?.source === 'plan_request'
-          ? turn.userMessage.requestText ?? turn.userMessage.text : turn?.userMessage?.text;
+        const value = turn?.userMessage?.source === 'continue' ? goOn
+          : turn?.userMessage?.source === 'plan_request'
+            ? turn.userMessage.requestText ?? turn.userMessage.text : turn?.userMessage?.text;
         say(user, turn?.userMessage?.source === 'answer' && typeof value === 'string'
           ? value.replace(/\n?[（(]来自选项[：:][^）)\n]*[）)]/g, '') : value);
       }

@@ -97,6 +97,14 @@
         "concept": "讲解：{{title}}",
         "back": "回到原处"
       },
+      "style": {
+        "label": "教学方式",
+        "socratic": "追问",
+        "direct": "直接教学",
+        "nextTurn": "下一轮生效",
+        "continue": "继续",
+        "continueHint": "没答的题会暂缓，直接往下讲"
+      },
       "plan": {
         "title": "学习计划",
         "toggle": "查看学习计划",

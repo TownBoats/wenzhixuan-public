@@ -7,6 +7,7 @@
  * - 损坏数据只跳过，不丢弃整键、不写回
  */
 
+import { teachingStyleField } from './conversationState.js';
 import { sanitizeRefs } from '../agent/references.js';
 import { sanitizeTokenUsage } from './tokenUsage.js';
 
@@ -43,7 +44,7 @@ const TURN_STATUSES = new Set([
 const QUESTION_STATES = new Set(['pending', 'answered', 'skipped']);
 const QUESTION_RESOLUTIONS = new Set(['superseded', 'explain', 'deferred']);
 const TOOL_STATUSES = new Set(['running', 'completed', 'failed']);
-const USER_MESSAGE_SOURCES = new Set(['input', 'answer', 'plan_request']);
+const USER_MESSAGE_SOURCES = new Set(['input', 'answer', 'plan_request', 'continue']);
 /** 失败类别：只落地运行层会产出的值，未知值归 null。 */
 const ERROR_KINDS = new Set(['timeout', 'failed']);
 
@@ -311,6 +312,7 @@ function sanitizeTurn(turn) {
     id: isNonEmptyString(turn.id) ? turn.id : '',
     runId: isNonEmptyString(turn.runId) ? turn.runId : null,
     modeSnapshot: isNonEmptyString(turn.modeSnapshot) ? turn.modeSnapshot : null,
+    ...teachingStyleField(turn.teachingStyle),
     /**
      * 缺失或非法状态一律视为 `interrupted`：宁可不进模型上下文，
      * 也不把半截内容当成模型说过的话（`buildModelContext` 只发 completed / awaiting_user）。
@@ -345,6 +347,7 @@ export function sanitizeConversation(record) {
     timestamp: Number.isFinite(record.timestamp) && record.timestamp > 0 ? record.timestamp : 0,
     schemaVersion: SCHEMA_VERSION,
     mode: isNonEmptyString(record.mode) ? record.mode : null,
+    ...teachingStyleField(record.teachingStyle),
     turns: Array.isArray(record.turns) ? record.turns.map(sanitizeTurn).filter(Boolean) : [],
   };
 }

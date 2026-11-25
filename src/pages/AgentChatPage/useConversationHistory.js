@@ -55,14 +55,14 @@ function lastTurnSignature(turn) {
 }
 
 /**
- * 保存签名：会话 id + 轮数 + 最后一轮的结构签名。
+ * 保存签名：会话 id + 教学方式 + 轮数 + 最后一轮的结构签名。
  *
  * 只取最后一轮是因为四个保存点（发送 / 工具完成 / 作答提交 / 运行结束）都作用在最后一轮；
  * 已收尾的轮次不会再变，前面几轮不必参与比较。
  */
-export function buildSaveSignature(conversationId, turns) {
+export function buildSaveSignature(conversationId, turns, teachingStyle) {
   const list = Array.isArray(turns) ? turns : [];
-  return [conversationId ?? '', list.length, lastTurnSignature(list[list.length - 1])].join('§');
+  return [conversationId ?? '', teachingStyle ?? '', list.length, lastTurnSignature(list[list.length - 1])].join('§');
 }
 
 /**
@@ -123,7 +123,7 @@ export default function useConversationHistory({ session, storage } = {}) {
           if (!cancelled) setLoadFailure(true);
         } else {
           // 用恢复内容的签名占位：刚打开时内容没变，不该立刻回写一遍
-          lastSignatureRef.current = buildSaveSignature(record.id, record.turns);
+          lastSignatureRef.current = buildSaveSignature(record.id, record.turns, record.teachingStyle);
           sessionRef.current?.openConversation?.(record);
         }
       }
@@ -137,6 +137,7 @@ export default function useConversationHistory({ session, storage } = {}) {
 
   const conversationId = session?.conversationId ?? null;
   const mode = session?.mode ?? null;
+  const teachingStyle = session?.teachingStyle ?? null;
   const turns = session?.turns;
 
   useEffect(() => {
@@ -144,25 +145,25 @@ export default function useConversationHistory({ session, storage } = {}) {
     if (!ready || !conversationId) return;
     if (!Array.isArray(turns) || turns.length === 0) return;
 
-    const signature = buildSaveSignature(conversationId, turns);
+    const signature = buildSaveSignature(conversationId, turns, teachingStyle);
     if (signature === lastSignatureRef.current) return;
     const loaded = store.loadById(conversationId);
-    const result = store.saveConversation({ id: conversationId, mode, turns,
+    const result = store.saveConversation({ id: conversationId, mode, teachingStyle, turns,
       title: loaded.ok ? loaded.record.title : '' });
     if (result.ok) lastSignatureRef.current = signature;
     setSaveFailure(result.ok ? null : (result.reason ?? 'unknown'));
-  }, [ready, store, conversationId, mode, turns]);
+  }, [ready, store, conversationId, mode, teachingStyle, turns]);
 
   // Export/import must checkpoint the latest completed UI state, including retrying a failed save.
   const checkpoint = useCallback(() => {
     const current = sessionRef.current;
     if (!ready || current?.isRunning) return { ok: false, reason: 'busy' };
     if (!current?.turns?.length) return { ok: true };
-    const signature = buildSaveSignature(current.conversationId, current.turns);
+    const signature = buildSaveSignature(current.conversationId, current.turns, current.teachingStyle);
     if (signature === lastSignatureRef.current) return { ok: true };
     const loaded = store.loadById(current.conversationId);
     const result = store.saveConversation({ id: current.conversationId, mode: current.mode,
-      turns: current.turns, title: loaded.ok ? loaded.record.title : '' });
+      teachingStyle: current.teachingStyle, turns: current.turns, title: loaded.ok ? loaded.record.title : '' });
     if (result.ok) lastSignatureRef.current = signature;
     setSaveFailure(result.ok ? null : result.reason);
     return result;
@@ -212,7 +213,7 @@ export default function useConversationHistory({ session, storage } = {}) {
       return false;
     }
 
-    lastSignatureRef.current = buildSaveSignature(record.id, record.turns);
+    lastSignatureRef.current = buildSaveSignature(record.id, record.turns, record.teachingStyle);
     sessionRef.current?.openConversation?.(record);
     setSaveFailure(null);
     setActionFailure(null);

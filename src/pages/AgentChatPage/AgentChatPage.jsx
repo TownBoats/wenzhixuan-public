@@ -2,6 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import MODES from '../../agent/modePrompts';
+import { STYLE_DIRECT, getModeForStyle } from '../../agent/modes.js';
 import useChatSession from '../../hooks/useChatSession';
 import ConfigManager from '../../utils/ConfigManager';
 import zhTranslation from '../../locales/zh/translation.json';
@@ -19,6 +20,7 @@ import { BrandLogo, Button, Icon, Textarea, cn } from '@/components/ui';
 import QuestionGroup from './QuestionGroup';
 import DebugDrawer from './DebugDrawer';
 import PlanBar from './PlanBar';
+import TeachingStyleBar from './TeachingStyleBar';
 import { useReferenceJump } from './useReferenceJump';
 import { useDebugLog } from './useDebugLog';
 import HistoryDrawer from './HistoryDrawer';
@@ -185,12 +187,14 @@ function AgentChatPage() {
   // 历史抽屉的开合（纯 UI 状态，数据在打开时重读）
   const [historyOpen, setHistoryOpen] = useState(false);
   const renderedTurns = useDeferredValue(session.renderedTurns);
-  const contextTools = useMemo(() => contextToolDefinitions(MODES[session.mode]), [session.mode]);
+  // 占用估算按下一轮的教学指令计算
+  const nextMode = getModeForStyle(MODES, session.mode, session.teachingStyle);
+  const contextTools = useMemo(() => contextToolDefinitions(nextMode), [nextMode]);
   const deferredInput = useDeferredValue(inputText);
   const contextTurns = useDeferredValue(session.turns);
   const contextEstimate = useMemo(() => measureContextTokens({
-    turns: contextTurns, model: config.model, system: MODES[session.mode]?.teaching ?? '', tools: contextTools, draft: deferredInput,
-  }), [contextTurns, config.model, session.mode, contextTools, deferredInput]);
+    turns: contextTurns, model: config.model, system: nextMode.teaching, tools: contextTools, draft: deferredInput,
+  }), [contextTurns, config.model, nextMode, contextTools, deferredInput]);
   const contextCapacity = resolveContextWindow(config);
   const contextUsage = latestContextUsage(session.turns, config.model);
 
@@ -266,6 +270,11 @@ function AgentChatPage() {
   const handlePlanRequest = (text) => {
     setOpenQuestionId(null);
     session.requestPlanChange(text);
+  };
+
+  const handleContinue = () => {
+    setOpenQuestionId(null);
+    session.continueTeaching();
   };
 
   /** 立即讲解：其余题会暂缓，因此关闭当前打开的答题卡。 */
@@ -503,7 +512,7 @@ function AgentChatPage() {
               {turn.userText && (
                 <div className="flex justify-end">
                   <p className="max-w-[85%] whitespace-pre-wrap rounded-lg rounded-br-xs bg-sage-50 px-4 py-2.5 text-body leading-relaxed text-ink-900 shadow-soft ring-1 ring-sage-300/25">
-                    {turn.userText}
+                    {turn.userSource === 'continue' ? t('AgentChat.style.continue') : turn.userText}
                   </p>
                 </div>
               )}
@@ -601,6 +610,15 @@ function AgentChatPage() {
 
       <footer>
         <div className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-6">
+          <TeachingStyleBar
+            direct={session.teachingStyle === STYLE_DIRECT}
+            changePending={session.styleChangePending}
+            onChange={session.changeTeachingStyle}
+            showContinue={session.canContinue}
+            continueDisabled={!configReady}
+            hasPending={session.pendingQuestions.length > 0}
+            onContinue={handleContinue}
+          />
           {/* ChatGPT 式输入胶囊：白色浮起 + 柔光，比画布更亮一档；聚焦描边变 sage */}
           <div
             className={cn(
@@ -723,7 +741,7 @@ function AgentChatPage() {
           const result = history.exportConversation(id, {
             user: t('AgentChat.history.textUser'), assistant: t('AgentChat.history.textAssistant'),
             skipped: t('AgentChat.history.textSkipped'), explain: t('AgentChat.history.textExplain'),
-            deferred: t('AgentChat.history.textDeferred'), untitled: t('AgentChat.history.untitled'),
+            deferred: t('AgentChat.history.textDeferred'), goOn: t('AgentChat.style.continue'), untitled: t('AgentChat.history.untitled'),
           });
           if (!result.ok) return result;
           try {

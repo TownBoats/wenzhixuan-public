@@ -9,6 +9,7 @@
  */
 
 import { PLAN_TOOL_NAME, planFromMessages, planFromToolOutput } from '../agent/learningPlan.js';
+import { STYLE_DIRECT } from '../agent/modes.js';
 import { figureFromToolOutput, sanitizeRefs } from '../agent/references.js';
 import { sanitizeTokenUsage } from './tokenUsage.js';
 
@@ -48,6 +49,14 @@ function supersedeQuestion(question) {
     state: question.state === QUESTION_STATE.PENDING ? QUESTION_STATE.SKIPPED : question.state,
     resolution: RESOLUTION_SUPERSEDED,
   };
+}
+
+/** 「继续」的固定文案，不算学生原话。 */
+export const CONTINUE_TEXT = '请继续讲下一步。';
+
+/** 教学方式只存 `direct`；缺失或未知即追问，此时不带字段。 */
+export function teachingStyleField(value) {
+  return value === STYLE_DIRECT ? { teachingStyle: STYLE_DIRECT } : {};
 }
 
 /** 工具的三种状态（只用于 `parts` 里的卡片展示，不进协议消息）。 */
@@ -93,11 +102,13 @@ const REASON_TO_STATUS = Object.freeze({
  *
  * `mode` 是「当前选择的模式」，用于下一条 `SEND_MESSAGE` 的 `modeSnapshot`；
  * 每一轮实际用的模式记在 `turn.modeSnapshot` 里，两处不共用同一份真相。
+ * `teachingStyle` 同理：会话上的是「下一轮用哪种方式」，轮次上的是该轮创建时的方式。
  */
-export function createInitialState({ conversationId = null, mode = null } = {}) {
+export function createInitialState({ conversationId = null, mode = null, teachingStyle } = {}) {
   return {
     conversationId,
     mode,
+    ...teachingStyleField(teachingStyle),
     turns: [],
   };
 }
@@ -138,11 +149,12 @@ function isFinishingRun(state, action) {
   return turn.status === TURN_STATUS.STREAMING || turn.status === TURN_STATUS.CANCELLED;
 }
 
-function createTurn({ id, runId, modeSnapshot, userMessage, status }) {
+function createTurn({ id, runId, modeSnapshot, teachingStyle, userMessage, status }) {
   return {
     id,
     runId,
     modeSnapshot: modeSnapshot ?? null,
+    ...teachingStyleField(teachingStyle),
     status: status ?? TURN_STATUS.STREAMING,
     userMessage: userMessage ?? null,
     modelMessages: [],
@@ -285,6 +297,7 @@ function handleRunStarted(state, action) {
         id: action.turnId,
         runId: action.runId,
         modeSnapshot: action.mode ?? state.mode,
+        teachingStyle: state.teachingStyle,
         userMessage: null,
       }),
     ],
@@ -598,15 +611,26 @@ function explainQuestion(state, action) {
 }
 
 /**
- * 学生要求调整学习计划：待答题全部暂缓，立即起新一轮。
+ * 学生要求调整学习计划。
  * `requestText` 单独保存学生原话，`text` 里还有答案汇总，不能整体当作原话。
  */
 function requestPlanChange(state, action) {
+  const request = stripGate(action.text ?? '').trim();
+  if (!request) return state;
+  return startRequestTurn(state, action, `要求调整学习计划：${request}`, { source: 'plan_request', requestText: request });
+}
+
+/** 「继续」：只在直接教学下可用。 */
+function continueTeaching(state, action) {
+  if (state.teachingStyle !== STYLE_DIRECT) return state;
+  return startRequestTurn(state, action, CONTINUE_TEXT, { source: 'continue' });
+}
+
+/** 不等答完就起新一轮：待答题全部暂缓，已答的题与请求一起发出，一次转换完成。 */
+function startRequestTurn(state, action, lead, userMessage) {
   const turn = currentTurn(state);
   if (!turn || turn.status === TURN_STATUS.STREAMING) return state;
   if (!action.turnId || !action.runId) return state;
-  const request = stripGate(action.text ?? '').trim();
-  if (!request) return state;
 
   const awaiting = turn.status === TURN_STATUS.AWAITING_USER;
   const questions = awaiting
@@ -618,7 +642,7 @@ function requestPlanChange(state, action) {
     : turn.questions;
   // 已完成的轮次此前已汇总过答案，不重复发送
   const active = awaiting ? questions.filter((question) => !isSuperseded(question)) : [];
-  const text = [`要求调整学习计划：${request}`, serializeAnswers(active)].filter(Boolean).join('\n\n');
+  const text = [lead, serializeAnswers(active)].filter(Boolean).join('\n\n');
 
   return {
     ...state,
@@ -629,7 +653,8 @@ function requestPlanChange(state, action) {
         id: action.turnId,
         runId: action.runId,
         modeSnapshot: action.mode ?? turn.modeSnapshot ?? state.mode,
-        userMessage: { text, source: 'plan_request', requestText: request },
+        teachingStyle: state.teachingStyle,
+        userMessage: { text, ...userMessage },
       }),
     ],
   };
@@ -648,6 +673,7 @@ function startAnswerTurn(state, answeredTurn, action) {
     id: action.turnId,
     runId: action.runId,
     modeSnapshot: action.mode ?? answeredTurn.modeSnapshot ?? state.mode,
+    teachingStyle: state.teachingStyle,
     userMessage: {
       text: serializeAnswers(activeQuestions),
       source: 'answer',
@@ -703,6 +729,7 @@ export function reduceSession(state, action) {
             id: action.turnId,
             runId: action.runId,
             modeSnapshot: action.mode ?? state.mode,
+            teachingStyle: state.teachingStyle,
             userMessage: { text, source: 'input' },
           }),
         ],
@@ -720,6 +747,18 @@ export function reduceSession(state, action) {
 
     case 'REQUEST_PLAN_CHANGE':
       return requestPlanChange(state, action);
+
+    case 'CONTINUE_TEACHING':
+      return continueTeaching(state, action);
+
+    /** 切换教学方式：任何时候可用，只影响之后新建的轮次。 */
+    case 'CHANGE_TEACHING_STYLE': {
+      const next = teachingStyleField(action.teachingStyle);
+      if (next.teachingStyle === state.teachingStyle) return state;
+      const rest = { ...state };
+      delete rest.teachingStyle;
+      return { ...rest, ...next };
+    }
 
     /**
      * 取消只是**标记意图**：真正中断运行由 hook 持有 `AbortController` 完成，
@@ -773,11 +812,13 @@ export function reduceSession(state, action) {
       return {
         conversationId: action.conversationId ?? null,
         mode: action.mode ?? null,
+        ...teachingStyleField(action.teachingStyle),
         turns: turns.map((turn) => {
           const base = createTurn({
             id: turn?.id,
             runId: turn?.runId,
             modeSnapshot: turn?.modeSnapshot ?? null,
+            teachingStyle: turn?.teachingStyle,
             userMessage: turn?.userMessage ?? null,
             status: turn?.status ?? TURN_STATUS.COMPLETED,
           });
@@ -1085,6 +1126,7 @@ export function deriveViewState(state) {
   return {
     conversationId: state?.conversationId ?? null,
     mode: state?.mode ?? null,
+    teachingStyle: state?.teachingStyle ?? null,
     turns: Array.isArray(state?.turns) ? state.turns : [],
     turn,
     isRunning,
@@ -1092,6 +1134,10 @@ export function deriveViewState(state) {
     pendingQuestions,
     canSendMessage: !isRunning && pendingQuestions.length === 0,
     canCancel: Boolean(isRunning),
+    canContinue: Boolean(turn) && !isRunning && state?.teachingStyle === STYLE_DIRECT,
+    // 已选的方式与正在进行的这一轮不同，要到下一轮才生效
+    styleChangePending:
+      (isRunning || pendingQuestions.length > 0) && (turn?.teachingStyle ?? null) !== (state?.teachingStyle ?? null),
     canChangeMode: !isRunning && pendingQuestions.length === 0,
     canRetryLastTurn: Boolean(turn) && !isRunning,
     error: turn?.error ?? null,
