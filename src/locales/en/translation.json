@@ -105,6 +105,20 @@
         "continue": "Continue",
         "continueHint": "Unanswered questions are set aside and the lesson moves on"
       },
+      "panel": {
+        "label": "Learning path and questions",
+        "taught": "Covered {{done}}/{{total}}",
+        "viewingOld": "Questions from turn {{number}} (read-only)",
+        "backToLatest": "Back to latest",
+        "showQuestions": "Show this turn’s questions on the right",
+        "learning": "Learning",
+        "expandPlan": "Expand learning plan",
+        "collapsePlan": "Collapse learning plan",
+        "backToQuestions": "Back to questions ({{count}})",
+        "node": "{{name}}, {{status}}",
+        "nodeJump": "{{name}}, {{status}}, go to explanation",
+        "questionTab": "Question {{number}}, {{status}}"
+      },
       "plan": {
         "title": "Learning plan",
         "toggle": "View learning plan",
@@ -231,6 +245,7 @@
         "cancel": "Cancel",
         "dismissHint": "Dismiss",
         "inputAriaLabel": "Message input",
+        "placeholderAwaitingSide": "Answer the question on the right to continue",
         "placeholderSend": "Enter a topic to learn, Enter to send, Shift+Enter for a new line",
         "placeholderAwaiting": "Answer the questions above to continue this turn",
         "errorTitle": "This turn did not finish. You can send it again.",
@@ -395,6 +410,7 @@
       "placeholder": "Ask what you want to know."
     },
     "AnswerCard": {
+      "submit": "Submit",
       "none": "Blank",
       "heard": "Heard",
       "basic": "Basic",

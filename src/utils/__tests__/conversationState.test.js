@@ -14,6 +14,7 @@ import {
   deriveViewState,
   projectLearningPlan,
   projectReferences,
+  projectTaughtConcepts,
   projectTurns,
   reduceSession,
 } from '../conversationState.js';
@@ -837,6 +838,25 @@ test('projectLearningPlan：只认合格轮次；运行中取本次运行，旧�
   const streaming = (parts) => planTurn('streaming', '旧协议', { runId: 'r2', parts });
   assert.equal(projectLearningPlan([planTurn('completed', '一'), streaming([part('r2', '新')])]).goal, '新');
   assert.equal(projectLearningPlan([planTurn('completed', '一'), streaming([part('r1', '重试前')])]).goal, '一');
+});
+
+test('projectTaughtConcepts：只数曾为当前概念且仍在计划里的概念；失败轮不算', () => {
+  const concepts = (ids) => ids.map((id) => ({ id, name: id, status: 'unknown', requires: [] }));
+  const turn = (status, currentConceptId, ids) => ({
+    id: currentConceptId, status, parts: [], questions: [],
+    modelMessages: [
+      { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'p', toolName: 'update_learning_plan', input: {} }] },
+      { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'p', toolName: 'update_learning_plan', output: { type: 'json', value: { status: 'ready', plan: { goal: 'g', conventions: [], nextStep: '', currentConceptId, concepts: concepts(ids) } } } }] },
+    ],
+  });
+  assert.deepEqual(projectTaughtConcepts([]), []);
+  assert.deepEqual(projectTaughtConcepts([
+    turn('completed', 'gone', ['gone', 'a', 'b', 'c']),
+    turn('completed', 'a', ['gone', 'a', 'b', 'c']),
+    turn('failed', 'c', ['a', 'b', 'c']),
+    turn('completed', 'b', ['a', 'b', 'c']),
+    turn('completed', 'a', ['a', 'b', 'c']),
+  ]), ['a', 'b']);
 });
 
 test('collectStudentTexts：自由输入、手答与调整要求算，点选候选和答案汇总不算', () => {

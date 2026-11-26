@@ -9,7 +9,7 @@ import {
   RESOLUTION_EXPLAIN,
   RESOLUTION_SUPERSEDED,
 } from '../../utils/conversationState';
-import { extractPartialStringField } from '../../utils/partialJsonField';
+import { PREPARING, countQuestions, mergeQuestions, questionLabelKey } from './mergeQuestions';
 
 /**
  * QuestionGroup：本轮问题卡组。
@@ -19,92 +19,38 @@ import { extractPartialStringField } from '../../utils/partialJsonField';
  * - 只有待答问题可打开和跳过；不拼答案、不触发下一轮
  */
 
-/** 仅展示层使用的「准备中」态：问题尚未进入 turn.questions，正在从工具参数流里生长。 */
-const PREPARING = 'preparing';
 const SUPERSEDED = RESOLUTION_SUPERSEDED;
 
 const STATE_META = {
   [PREPARING]: {
-    labelKey: 'AgentChat.questionGroup.preparing',
     pillClass: 'bg-sage-50 text-sage-700',
     ringClass: 'border-paper-200 bg-white',
   },
   [QUESTION_STATE.PENDING]: {
-    labelKey: 'AgentChat.questionGroup.pending',
     pillClass: 'bg-sage-50 text-sage-700',
     ringClass: 'border-paper-200 bg-white',
   },
   [QUESTION_STATE.ANSWERED]: {
-    labelKey: 'AgentChat.questionGroup.answered',
     pillClass: 'bg-state-good/20 text-sage-700',
     ringClass: 'border-sage-300/50 bg-sage-50/40',
   },
   [QUESTION_STATE.SKIPPED]: {
-    labelKey: 'AgentChat.questionGroup.skipped',
     pillClass: 'bg-paper-200 text-ink-500',
     ringClass: 'border-paper-200/70 bg-paper-100/40',
   },
   [SUPERSEDED]: {
-    labelKey: 'AgentChat.questionGroup.superseded',
     pillClass: 'bg-paper-200 text-ink-500',
     ringClass: 'border-paper-200/70 bg-paper-100/40',
   },
   [RESOLUTION_EXPLAIN]: {
-    labelKey: 'AgentChat.questionGroup.explained',
     pillClass: 'bg-sun-300/40 text-sun-700',
     ringClass: 'border-paper-200/70 bg-paper-100/40',
   },
   [RESOLUTION_DEFERRED]: {
-    labelKey: 'AgentChat.questionGroup.deferred',
     pillClass: 'bg-paper-200 text-ink-500',
     ringClass: 'border-paper-200/70 bg-paper-100/40',
   },
 };
-
-/**
- * 把「准备中的工具调用」与「已就绪问题」按调用顺序合并成一个渲染列表。
- *
- * rejected / failed 的调用既不产生问题也不产生磁贴——那一行灰字交代在
- * MessageContent 的 AskQuestionTrace 里，这里直接跳过。
- * 兜底：历史里 toolCallId 对不上 blocks 的问题原样追加，不丢。
- */
-function mergeQuestions(questions, blocks) {
-  const list = Array.isArray(questions) ? questions : [];
-  const byToolCallId = new Map();
-  for (const question of list) {
-    if (question?.toolCallId) byToolCallId.set(question.toolCallId, question);
-  }
-
-  const merged = [];
-  const placed = new Set();
-  for (const block of Array.isArray(blocks) ? blocks : []) {
-    if (block?.type !== 'tool' || block.toolName !== 'ask_question' || !block.toolCallId) {
-      continue;
-    }
-    const ready = byToolCallId.get(block.toolCallId);
-    if (ready) {
-      merged.push(ready);
-      placed.add(ready);
-      continue;
-    }
-    if (block.status === 'running') {
-      const partial = extractPartialStringField(block.partialInput ?? '', 'question');
-      merged.push({
-        id: block.toolCallId,
-        toolCallId: block.toolCallId,
-        text: partial.found ? partial.value : (block.input?.question ?? ''),
-        state: PREPARING,
-        optionsStatus: null,
-        options: [],
-        answer: null,
-      });
-    }
-  }
-  for (const question of list) {
-    if (question && !placed.has(question)) merged.push(question);
-  }
-  return merged;
-}
 
 function QuestionTile({ question, index, onOpen, onSkip, onExplain }) {
   const { t } = useTranslation();
@@ -162,7 +108,7 @@ function QuestionTile({ question, index, onOpen, onSkip, onExplain }) {
           {isPreparing && (
             <Icon name="LoaderCircle" size={12} className="animate-spin text-current" />
           )}
-          {t(meta.labelKey)}
+          {t(questionLabelKey(question))}
         </span>
         {!isPreparing && !isSuperseded && (
           <span className="ml-auto shrink-0 text-caption text-ink-500">
@@ -270,7 +216,7 @@ function QuestionGroup({ questions, blocks, onOpen, onSkip, onExplain }) {
         <span className="flex items-center gap-1.5 text-small font-semibold text-ink-900">
           <Icon name="ListChecks" size={14} className="text-sage-700" />
           {t('AgentChat.questionGroup.title', {
-            count: merged.filter((question) => question.resolution !== SUPERSEDED).length,
+            count: countQuestions(merged),
           })}
         </span>
         <span className="text-caption text-ink-500">{t('AgentChat.questionGroup.hint')}</span>

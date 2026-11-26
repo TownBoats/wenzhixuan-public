@@ -105,6 +105,20 @@
         "continue": "继续",
         "continueHint": "没答的题会暂缓，直接往下讲"
       },
+      "panel": {
+        "label": "学习路径与问题",
+        "taught": "已讲到 {{done}}/{{total}}",
+        "viewingOld": "第 {{number}} 轮的问题（只读）",
+        "backToLatest": "回到最新一轮",
+        "showQuestions": "在右侧查看这一轮的问题",
+        "learning": "正在学",
+        "expandPlan": "展开学习计划",
+        "collapsePlan": "收起学习计划",
+        "backToQuestions": "回到问题（{{count}} 题）",
+        "node": "{{name}}，{{status}}",
+        "nodeJump": "{{name}}，{{status}}，跳到讲解",
+        "questionTab": "第 {{number}} 题，{{status}}"
+      },
       "plan": {
         "title": "学习计划",
         "toggle": "查看学习计划",
@@ -231,6 +245,7 @@
         "cancel": "取消",
         "dismissHint": "关闭提示",
         "inputAriaLabel": "消息输入框",
+        "placeholderAwaitingSide": "先回答右边的问题，这一轮才会继续",
         "placeholderSend": "输入想学的主题，Enter 发送，Shift+Enter 换行",
         "placeholderAwaiting": "先回答上面的问题，这一轮才会继续",
         "errorTitle": "这一轮没有完成，可以重发一次。",
@@ -395,6 +410,7 @@
       "placeholder": "你想知道什么，尽管问吧。"
     },
     "AnswerCard": {
+      "submit": "提交",
       "none": "茫然",
       "heard": "耳闻", 
       "basic": "入门",

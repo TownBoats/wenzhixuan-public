@@ -1075,6 +1075,14 @@ function planOfTurn(turn) {
   return CONTEXT_ELIGIBLE_STATUSES.has(turn?.status) ? planFromMessages(turn.modelMessages) : null;
 }
 
+/** 讲到过的概念：曾成为当前概念、且仍在当前计划里，按计划顺序。不改计划数据。 */
+export function projectTaughtConcepts(turns) {
+  const plan = projectLearningPlan(turns);
+  if (!plan) return [];
+  const taught = new Set(turns.map((turn) => planOfTurn(turn)?.currentConceptId));
+  return plan.concepts.map((concept) => concept.id).filter((id) => taught.has(id));
+}
+
 /** 跳转目标的标识：图用编号，讲解用所在轮。 */
 export const turnAnchor = (turnId) => `turn:${turnId}`;
 

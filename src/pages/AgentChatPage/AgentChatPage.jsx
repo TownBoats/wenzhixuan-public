@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import MODES from '../../agent/modePrompts';
 import { STYLE_DIRECT, getModeForStyle } from '../../agent/modes.js';
 import useChatSession from '../../hooks/useChatSession';
+import useMediaQuery from '../../hooks/useMediaQuery';
 import ConfigManager from '../../utils/ConfigManager';
 import zhTranslation from '../../locales/zh/translation.json';
 import enTranslation from '../../locales/en/translation.json';
@@ -18,6 +19,10 @@ import { ReferenceContext } from '../../components/References/referenceContext';
 import { turnAnchor } from '../../utils/conversationState';
 import { BrandLogo, Button, Icon, Textarea, cn } from '@/components/ui';
 import QuestionGroup from './QuestionGroup';
+import LessonPanel from './LessonPanel';
+import { countQuestions, mergeQuestions } from './mergeQuestions';
+import { useTurnAnchor } from './useTurnAnchor';
+import { useClientHeight } from './useClientHeight';
 import DebugDrawer from './DebugDrawer';
 import PlanBar from './PlanBar';
 import TeachingStyleBar from './TeachingStyleBar';
@@ -117,6 +122,37 @@ HistoryNotice.propTypes = {
   text: PropTypes.string.isRequired,
   onDismiss: PropTypes.func.isRequired,
   dismissLabel: PropTypes.string.isRequired,
+};
+
+/** 双栏时正文里只留一行题数，点它在右栏显示那一轮的问题。 */
+function TurnQuestionsLine({ count, selected, onSelect }) {
+  const { t } = useTranslation();
+  if (count === 0) return null;
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      title={t('AgentChat.panel.showQuestions')}
+      onClick={onSelect}
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-pill border px-3 py-1 text-small transition-colors duration-fast',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500/30',
+        selected
+          ? 'border-sage-300 bg-sage-50 text-sage-900'
+          : 'border-paper-200 bg-white text-ink-500 hover:border-sage-300 hover:text-ink-700',
+      )}
+    >
+      <Icon name="ListChecks" size={14} className="text-sage-700" />
+      {t('AgentChat.questionGroup.title', { count })}
+      <Icon name="ArrowRight" size={12} className="text-current" />
+    </button>
+  );
+}
+
+TurnQuestionsLine.propTypes = {
+  count: PropTypes.number.isRequired,
+  selected: PropTypes.bool.isRequired,
+  onSelect: PropTypes.func.isRequired,
 };
 
 function AgentChatPage() {
@@ -240,6 +276,28 @@ function AgentChatPage() {
     [resetReference],
   );
 
+  // 宽屏双栏：左讲解、右计划与问题。两种布局共用同一棵正文 DOM，只换样式，避免交互图重载
+  const wide = useMediaQuery('(min-width: 1024px)');
+  const twoColumn =
+    wide &&
+    (Boolean(session.learningPlan) ||
+      renderedTurns.some((turn) => mergeQuestions(turn.questions, turn.blocks).length > 0));
+  const deskRef = useRef(null);
+  const latestTurn = renderedTurns.at(-1) ?? null;
+  // 选中的旧轮只在「最新一轮」没变时有效，新一轮开始或切换会话后自动回到最新
+  const [picked, setPicked] = useState(null);
+  const pickedIndex =
+    picked && picked.latestId === latestTurn?.id && picked.id !== latestTurn?.id
+      ? renderedTurns.findIndex((turn) => turn.id === picked.id)
+      : -1;
+  const pickedTurn = pickedIndex >= 0 ? renderedTurns[pickedIndex] : null;
+  const showTurnQuestions = (turnId) => {
+    setPicked({ id: turnId, latestId: latestTurn?.id });
+    deskRef.current?.focus({ preventScroll: true });
+  };
+  const viewportHeight = useClientHeight(scrollRef);
+  const anchor = useTurnAnchor({ scrollRef, turn: latestTurn, enabled: twoColumn, onAnchor: resetReference });
+
   const trimmedInput = inputText.trim();
   const canSend = configReady && session.canSendMessage && trimmedInput.length > 0;
 
@@ -314,6 +372,21 @@ function AgentChatPage() {
     history.dismissListFailure();
   };
 
+  const generating = session.isRunning && (
+    <div className="flex items-center gap-2.5 text-small text-ink-500">
+      <span className="flex items-center gap-1">
+        {[0, 1, 2].map((dot) => (
+          <span
+            key={dot}
+            className="h-1.5 w-1.5 animate-pulse rounded-full bg-sage-300"
+            style={{ animationDelay: `${dot * 160}ms` }}
+          />
+        ))}
+      </span>
+      {isRegenerating ? t('AgentChat.page.regenerating') : t('AgentChat.page.generating')}
+    </div>
+  );
+
   return (
     <ReferenceContext.Provider value={referenceValue}>
     <div className="flex h-dvh flex-col bg-paper-50">
@@ -364,12 +437,14 @@ function AgentChatPage() {
             </Button>
           </div>
         </div>
-        <PlanBar
-          key={session.conversationId ?? 'new'}
-          plan={session.learningPlan}
-          running={session.isRunning}
-          onRequestChange={handlePlanRequest}
-        />
+        {!twoColumn && (
+          <PlanBar
+            key={session.conversationId ?? 'new'}
+            plan={session.learningPlan}
+            running={session.isRunning}
+            onRequestChange={handlePlanRequest}
+          />
+        )}
       </header>
 
       {history.loadFailure && (
@@ -448,8 +523,19 @@ function AgentChatPage() {
         </div>
       )}
 
-      <main ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-custom">
-        <div className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6">
+      {/* 整页只有这一个滚动区，滚动条贴窗口右缘，不把讲解和右侧隔开。
+          宽屏时正文、路径、题卡作为一组居中，间距不随屏幕变宽而拉开。
+          DOM 顺序即 Tab 顺序：正文 → 右侧 → 输入框 */}
+      <main ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto scrollbar-custom">
+      <div
+        className={cn(
+          'mx-auto grid min-h-full grid-rows-[1fr_auto]',
+          twoColumn
+            ? 'max-w-[75rem] grid-cols-[minmax(0,1fr)_27rem] xl:max-w-[78rem] xl:grid-cols-[minmax(0,1fr)_30rem]'
+            : 'grid-cols-[minmax(0,1fr)]',
+        )}
+      >
+        <div className="col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl px-4 py-8 sm:px-6">
           {/* 恢复完成前不显示空态，避免「历史里明明有会话」却先闪一下空提示 */}
           {history.ready && renderedTurns.length === 0 && (
             <div className="flex min-h-[58vh] flex-col items-center justify-center gap-6 pb-10 text-center">
@@ -508,7 +594,12 @@ function AgentChatPage() {
             {renderedTurns.map((turn, index) => {
             const errorInfo = classifyTurnError(turn);
             return (
-            <div key={turn.id} className="space-y-3">
+            <div
+              key={turn.id}
+              data-turn={turn.id}
+              className="space-y-3"
+              style={anchor?.id === turn.id ? { minHeight: anchor.minHeight } : undefined}
+            >
               {turn.userText && (
                 <div className="flex justify-end">
                   <p className="max-w-[85%] whitespace-pre-wrap rounded-lg rounded-br-xs bg-sage-50 px-4 py-2.5 text-body leading-relaxed text-ink-900 shadow-soft ring-1 ring-sage-300/25">
@@ -529,13 +620,21 @@ function AgentChatPage() {
                 </div>
               )}
 
-              <QuestionGroup
-                questions={turn.questions}
-                blocks={turn.blocks}
-                onOpen={handleOpenQuestion}
-                onSkip={(questionId) => session.skipQuestion({ questionId })}
-                onExplain={handleExplain}
-              />
+              {twoColumn ? (
+                <TurnQuestionsLine
+                  count={countQuestions(mergeQuestions(turn.questions, turn.blocks))}
+                  selected={turn.id === (pickedTurn ?? latestTurn)?.id}
+                  onSelect={() => showTurnQuestions(turn.id)}
+                />
+              ) : (
+                <QuestionGroup
+                  questions={turn.questions}
+                  blocks={turn.blocks}
+                  onOpen={handleOpenQuestion}
+                  onSkip={(questionId) => session.skipQuestion({ questionId })}
+                  onExplain={handleExplain}
+                />
+              )}
 
               {turn.error && (
                 <div className="rounded-md border border-state-alert/35 bg-state-alert/[0.06] px-3.5 py-3">
@@ -575,41 +674,48 @@ function AgentChatPage() {
                   {t('AgentChat.page.retry')}
                 </Button>
               )}
+              {twoColumn && index === renderedTurns.length - 1 && generating}
             </div>
             );
           })}
 
-            {session.isRunning && (
-              <div className="flex items-center gap-2.5 text-small text-ink-500">
-                <span className="flex items-center gap-1">
-                  {[0, 1, 2].map((dot) => (
-                    <span
-                      key={dot}
-                      className="h-1.5 w-1.5 animate-pulse rounded-full bg-sage-300"
-                      style={{ animationDelay: `${dot * 160}ms` }}
-                    />
-                  ))}
-                </span>
-                {isRegenerating ? t('AgentChat.page.regenerating') : t('AgentChat.page.generating')}
-              </div>
-            )}
+            {!twoColumn && generating}
           </div>
         </div>
-      </main>
 
-      {viewingReference && (
-        <div className="pointer-events-none relative z-10 h-0">
-          <div className="absolute inset-x-0 bottom-2 flex justify-center">
+      {twoColumn && (
+        <LessonPanel
+          key={session.conversationId ?? 'new'}
+          plan={session.learningPlan}
+          taught={session.taughtConcepts}
+          showTaught={session.teachingStyle === STYLE_DIRECT}
+          running={session.isRunning}
+          onRequestChange={handlePlanRequest}
+          canContinue={session.canContinue && configReady}
+          onContinue={handleContinue}
+          latestTurn={latestTurn}
+          pickedTurn={pickedTurn}
+          pickedNumber={pickedIndex + 1}
+          onShowLatest={() => setPicked(null)}
+          deskRef={deskRef}
+          onSubmit={session.submitAnswer}
+          onSkip={(questionId) => session.skipQuestion({ questionId })}
+          onExplain={handleExplain}
+          height={viewportHeight}
+        />
+      )}
+
+      {/* 输入区吸附在正文底部，上沿渐隐，滚动时正文从它下面经过 */}
+      <footer className="sticky bottom-0 z-10 col-start-1 row-start-2 bg-paper-50 before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-gradient-to-t before:from-paper-50 before:to-paper-50/0">
+        {viewingReference && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-full z-10 mb-2 flex justify-center">
             <Button intent="primary" size="sm" className="pointer-events-auto shadow-lift" onClick={goBack}>
               <Icon name="Undo2" size={14} className="text-current" />
               {t('AgentChat.references.back')}
             </Button>
           </div>
-        </div>
-      )}
-
-      <footer>
-        <div className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-6">
+        )}
+        <div className="mx-auto w-full max-w-3xl px-4 pb-4 pt-2 sm:px-6">
           <TeachingStyleBar
             direct={session.teachingStyle === STYLE_DIRECT}
             changePending={session.styleChangePending}
@@ -635,7 +741,7 @@ function AgentChatPage() {
               onKeyDown={handleKeyDown}
               placeholder={
                 session.isAwaitingUser
-                  ? t('AgentChat.page.placeholderAwaiting')
+                  ? t(twoColumn ? 'AgentChat.page.placeholderAwaitingSide' : 'AgentChat.page.placeholderAwaiting')
                   : t('AgentChat.page.placeholderSend')
               }
               disabled={!configReady}
@@ -676,8 +782,11 @@ function AgentChatPage() {
           </div>
         </div>
       </footer>
+      </div>
+      </main>
 
-      {openQuestion && (
+      {/* 宽屏在题卡里就地作答，不用浮层 */}
+      {openQuestion && !twoColumn && (
         // 全屏定位容器：
         // AnswerCard 桌面端靠 Draggable bounds="parent" + absolute 居中，
         // 父容器必须撑满视口且不占文档流，否则浮层位置跳脱、挤压页面

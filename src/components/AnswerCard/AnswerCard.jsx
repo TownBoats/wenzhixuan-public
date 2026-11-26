@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useId, useState, useRef } from 'react';
 import PropTypes from 'prop-types';
 import Draggable from 'react-draggable';
 import { Resizable } from 'react-resizable';
@@ -20,6 +20,7 @@ const LEVEL_TEXT_CLASS = {
 
 /**
  * AnswerCard：答题浮层，支持候选答案、自定义回答、倒计时、拖拽、缩放与折叠。
+ * `embedded` 时不带外框、标题与题干，由容器排版；作答规则与浮层相同。
  */
 
 const LEVEL_ORDER = ['none', 'heard', 'basic', 'familiar', 'expert'];
@@ -34,6 +35,10 @@ const AnswerCard = ({
   extra,
   // 可选：调用方声明「这一轮已结束」。不传时按答案是否为空判断
   answerSettled,
+  // 可选：嵌入容器内排版
+  embedded = false,
+  // 可选：嵌入时放在提交按钮左侧的操作
+  actions,
   // eslint-disable-next-line no-unused-vars
   theme,
 }) => {
@@ -192,6 +197,31 @@ const AnswerCard = ({
     submittedRef.current = true;
     onExplain();
   };
+
+  if (embedded) {
+    return (
+      <EmbeddedAnswer
+        t={t}
+        levels={LEVEL_ORDER.filter((level) => Array.isArray(localAnswers[level]) && localAnswers[level].length > 0)}
+        labels={LEVEL_LABELS}
+        answers={localAnswers}
+        countdown={countdowns.global}
+        revealed={revealedCards}
+        selectedLevel={selectedLevel}
+        onPreview={handleLevelPreview}
+        onConfirm={handleLevelConfirm}
+        showFailure={showFailurePanel}
+        showInput={showAnswerInput}
+        custom={customAnswer}
+        onCustomChange={(value) => {
+          setCustomAnswer(value);
+          setSelectedLevel(null);
+        }}
+        onCustomSubmit={handleCustomSubmit}
+        actions={actions}
+      />
+    );
+  }
 
   // ── Card body：mobile / desktop 共用 ──
   const cardBody = (
@@ -432,6 +462,8 @@ AnswerCard.propTypes = {
   onExplain: PropTypes.func,
   extra: PropTypes.node,
   answerSettled: PropTypes.bool,
+  embedded: PropTypes.bool,
+  actions: PropTypes.node,
   theme: PropTypes.string,
 };
 
@@ -467,6 +499,7 @@ function LevelOption({
   onMouseEnter,
   onMouseLeave,
   tipText,
+  compact = false,
 }) {
   const touchRef = useRef(null);
   const lastTapRef = useRef(null);
@@ -475,9 +508,14 @@ function LevelOption({
   return (
     <div
       className={cn(
-        'group rounded-sm border bg-paper-50 px-3 py-2.5 transition-colors duration-fast',
-        'outline-none focus-visible:border-sage-500 focus-visible:ring-2 focus-visible:ring-sage-500/30',
-        isSelected ? 'border-sage-500 bg-sage-50 ring-1 ring-sage-500' : isHovered ? 'border-sage-300' : 'border-paper-200',
+        'group transition-colors duration-fast',
+        'outline-none focus-visible:ring-2 focus-visible:ring-sage-500/30',
+        compact
+          ? cn('rounded-md px-2.5 py-2', isSelected ? 'bg-sage-50' : 'hover:bg-sage-50/60')
+          : cn(
+              'rounded-sm border bg-paper-50 px-3 py-2.5 focus-visible:border-sage-500',
+              isSelected ? 'border-sage-500 bg-sage-50 ring-1 ring-sage-500' : isHovered ? 'border-sage-300' : 'border-paper-200',
+            ),
         isCountingDown ? 'cursor-not-allowed opacity-80' : 'cursor-pointer',
         'touch-manipulation',
       )}
@@ -532,6 +570,18 @@ function LevelOption({
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
+      {compact ? (
+        <div className="flex items-start gap-3">
+          <LevelIcon level={level} size={22} className="mt-px shrink-0" />
+          <div className="min-w-0 flex-1 break-words font-sans text-small leading-relaxed text-ink-900">
+            <p className="flex items-baseline justify-between gap-2">
+              <span className={cn('text-small font-medium', LEVEL_TEXT_CLASS[level])}>{label}</span>
+              {!isRevealed && <span className="text-caption text-ink-500">{tipText}</span>}
+            </p>
+            {isRevealed && <MarkdownRenderer content={answer} />}
+          </div>
+        </div>
+      ) : (
       <div className="flex items-start gap-3">
         {/* 左：生长插画 + 档位文字 */}
         <div className="flex w-20 shrink-0 items-center gap-2 pt-0.5">
@@ -582,6 +632,7 @@ function LevelOption({
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }
@@ -599,6 +650,115 @@ LevelOption.propTypes = {
   onMouseEnter: PropTypes.func.isRequired,
   onMouseLeave: PropTypes.func.isRequired,
   tipText: PropTypes.string.isRequired,
+  compact: PropTypes.bool,
+};
+
+const noop = () => {};
+
+/** 嵌入形态：未查看的选项只占一行，点开才展开，避免把输入框挤出题卡。 */
+function EmbeddedAnswer({
+  t,
+  levels,
+  labels,
+  answers,
+  countdown,
+  revealed,
+  selectedLevel,
+  onPreview,
+  onConfirm,
+  showFailure,
+  showInput,
+  custom,
+  onCustomChange,
+  onCustomSubmit,
+  actions,
+}) {
+  const inputId = useId();
+  const waiting = countdown > 0;
+  const canSubmit = selectedLevel ? !waiting : custom.trim().length > 0;
+
+  return (
+    <div className="space-y-3">
+      {showFailure && <p className="text-small text-ink-500">{t('AnswerCard.aiErrorTips')}</p>}
+
+      {levels.length > 0 && (
+        <div>
+          {waiting && (
+            <p className="mb-1 flex items-center gap-1.5 px-2.5 text-small text-sun-700">
+              <Icon name="Hourglass" size={14} className="shrink-0 text-current" />
+              <span>
+                {t('AnswerCard.tips1')} <b className="tabular-nums">{countdown}</b> {t('AnswerCard.tips2')}
+              </span>
+            </p>
+          )}
+          <div className="-mx-2.5 space-y-0.5">
+            {levels.map((level) => (
+              <LevelOption
+                key={level}
+                compact
+                level={level}
+                label={labels[level]}
+                answer={answers[level][0]?.content}
+                isRevealed={Boolean(revealed[level])}
+                isSelected={selectedLevel === level}
+                isCountingDown={waiting}
+                onClick={() => onPreview(level)}
+                onConfirm={() => onConfirm(level)}
+                onMouseEnter={noop}
+                onMouseLeave={noop}
+                tipText={t('AnswerCard.tips3')}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {showInput && (
+        <>
+          <label htmlFor={inputId} className="sr-only">{t('AnswerCard.customAnswer')}</label>
+          <textarea
+            id={inputId}
+            rows={3}
+            value={custom}
+            onChange={(event) => onCustomChange(event.target.value)}
+            onKeyDown={onCustomSubmit}
+            placeholder={t('AnswerCard.placeholder')}
+            className="block w-full resize-none rounded-md bg-paper-100/80 px-3.5 py-2.5 font-sans text-small leading-relaxed text-ink-900 caret-sage-500 outline-none transition-colors duration-fast placeholder:text-ink-500 focus:bg-paper-50 focus:ring-2 focus:ring-sage-500/30"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1">{actions}</div>
+            <Button
+              intent="primary"
+              size="md"
+              className="ml-auto"
+              disabled={!canSubmit}
+              onClick={() => (selectedLevel ? onConfirm() : onCustomSubmit())}
+            >
+              {selectedLevel ? t('AnswerCard.confirmLevel', { level: labels[selectedLevel] }) : t('AnswerCard.submit')}
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+EmbeddedAnswer.propTypes = {
+  t: PropTypes.func.isRequired,
+  levels: PropTypes.arrayOf(PropTypes.string).isRequired,
+  labels: PropTypes.object.isRequired,
+  answers: PropTypes.object.isRequired,
+  countdown: PropTypes.number.isRequired,
+  revealed: PropTypes.object.isRequired,
+  selectedLevel: PropTypes.string,
+  onPreview: PropTypes.func.isRequired,
+  onConfirm: PropTypes.func.isRequired,
+  showFailure: PropTypes.bool.isRequired,
+  showInput: PropTypes.bool.isRequired,
+  custom: PropTypes.string.isRequired,
+  onCustomChange: PropTypes.func.isRequired,
+  onCustomSubmit: PropTypes.func.isRequired,
+  actions: PropTypes.node,
 };
 
 function CustomOption({

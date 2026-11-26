@@ -63,7 +63,13 @@ CodeBlock.propTypes = {
   code: PropTypes.string.isRequired,
 };
 
-function MarkdownContent({ content, compact = false }) {
+const SIZE_CLASS = {
+  small: 'text-small',
+  body: 'text-body',
+  h2: 'text-h2 font-medium',
+};
+
+function MarkdownContent({ content, compact = false, size = compact ? 'small' : 'body' }) {
   const components = useMemo(
     () => ({
       p: ({ children }) => (
@@ -173,7 +179,7 @@ function MarkdownContent({ content, compact = false }) {
       className={cn(
         // 行内长分式无法换行，列表等场景在正文范围内横向滚动
         'min-w-0 overflow-x-auto leading-[1.8] text-ink-900',
-        compact ? 'text-small' : 'text-body',
+        SIZE_CLASS[size],
         '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
       )}
     >
@@ -191,6 +197,7 @@ function MarkdownContent({ content, compact = false }) {
 MarkdownContent.propTypes = {
   content: PropTypes.string,
   compact: PropTypes.bool,
+  size: PropTypes.oneOf(['small', 'body', 'h2']),
 };
 
 export default memo(MarkdownContent);

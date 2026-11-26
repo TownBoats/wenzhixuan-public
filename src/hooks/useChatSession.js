@@ -18,6 +18,7 @@ import {
   createInitialState,
   deriveViewState,
   projectReferences,
+  projectTaughtConcepts,
   projectTurns,
   reduceSession,
 } from '../utils/conversationState.js';
@@ -383,6 +384,7 @@ export function useChatSession({
   const view = deriveViewState(state);
   const renderedTurns = useMemo(() => projectTurns(state.turns), [state.turns]);
   const references = useMemo(() => projectReferences(state.turns), [state.turns]);
+  const taughtConcepts = useMemo(() => projectTaughtConcepts(state.turns), [state.turns]);
   const learningPlan = useMemo(() => projectLearningPlan(state.turns), [state.turns]);
 
   return {
@@ -395,6 +397,7 @@ export function useChatSession({
     turns: view.turns,
     renderedTurns,
     learningPlan,
+    taughtConcepts,
     references,
     pendingQuestions: view.pendingQuestions,
     isRunning: view.isRunning,

@@ -71,7 +71,7 @@ sequenceDiagram
 
 `normal` 模式注册零工具；`socratic` 注册 `update_learning_plan`、`ask_question`、`visualize`、`explain_card`。用户可见的模式切换控件已裁剪，代码中存在 normal 不代表当前 UI 有可操作入口。
 
-教学方式不是模式：会话与轮次各有可选字段 `teachingStyle`（只存 `direct`，缺失即追问）。会话字段决定之后新建的轮次，运行与重试取该轮字段；切换命令任何时候可用、不起运行。“继续”只在直接教学下可用，来源 `continue`，待答题暂缓，不算学生原话。见 [ADR-006](../decisions/ADR-006-teaching-style.md)。
+教学方式不是模式：会话与轮次各有可选字段 `teachingStyle`（只存 `direct`，缺失即追问）。会话字段决定之后新建的轮次，运行与重试取该轮字段；切换命令任何时候可用、不起运行。“继续”只在直接教学下可用，来源 `continue`，待答题暂缓，不算学生原话。≥1024px 且有计划或问题时为双栏：左讲解、右侧学习路径（`LearningPath`，兼作分界）与题卡（`QuestionDeck`，用 AnswerCard 的 `embedded` 形态就地作答），由 `LessonPanel` 组合；窄屏仍用计划行与答题浮层，两种布局共用同一棵正文 DOM。`cn()` 已登记项目自定义字号，新增字号须同步。见 [ADR-006](../decisions/ADR-006-teaching-style.md)。
 
 主教学指令由模式决定，旧 `mainAgentPrompt` 不自动合入。候选答案提示词仍从配置读取；迁移通知保留关闭状态，但旧入口文案需要修正。
 
