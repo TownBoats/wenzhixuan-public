@@ -1,4 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import MODES from '../../agent/modePrompts';
@@ -12,15 +13,12 @@ import {
   dismissMainPromptMigrationNotice,
   readMainPromptMigrationState,
 } from '../../utils/promptMigration';
-import AnswerCard from '../../components/AnswerCard/AnswerCard';
 import MessageContent from '../../components/MessageContent/MessageContent';
-import { ReferenceChips } from '../../components/References/References';
 import { ReferenceContext } from '../../components/References/referenceContext';
 import { turnAnchor } from '../../utils/conversationState';
 import { BrandLogo, Button, Icon, Textarea, cn } from '@/components/ui';
-import QuestionGroup from './QuestionGroup';
-import LessonPanel from './LessonPanel';
-import { countQuestions, mergeQuestions } from './mergeQuestions';
+import LessonPanel, { LAYOUT_SIDE, LAYOUT_TAB } from './LessonPanel';
+import { PREPARING, countQuestions, mergeQuestions } from './mergeQuestions';
 import { useTurnAnchor } from './useTurnAnchor';
 import { useClientHeight } from './useClientHeight';
 import DebugDrawer from './DebugDrawer';
@@ -32,7 +30,6 @@ import HistoryDrawer from './HistoryDrawer';
 import ConfigPanel from './ConfigPanel';
 import useConversationHistory from './useConversationHistory';
 import { classifyTurnError } from './errorAdapter';
-import { levelSelectToSubmission, toAnswerCardModel } from './questionAdapter';
 import ContextWindowIndicator from './ContextWindowIndicator';
 import { contextToolDefinitions } from '../../agent/contextSchemas.js';
 import { latestContextUsage, measureContextTokens, resolveContextWindow } from '../../utils/contextWindow.js';
@@ -125,7 +122,7 @@ HistoryNotice.propTypes = {
 };
 
 /** 双栏时正文里只留一行题数，点它在右栏显示那一轮的问题。 */
-function TurnQuestionsLine({ count, selected, onSelect }) {
+function TurnQuestionsLine({ count, waiting, selected, onSelect }) {
   const { t } = useTranslation();
   if (count === 0) return null;
   return (
@@ -137,13 +134,15 @@ function TurnQuestionsLine({ count, selected, onSelect }) {
       className={cn(
         'inline-flex items-center gap-1.5 rounded-pill border px-3 py-1 text-small transition-colors duration-fast',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500/30',
-        selected
+        waiting > 0 && !selected
+          ? 'border-sage-500 bg-sage-500 font-medium text-white shadow-soft hover:bg-sage-700'
+          : selected
           ? 'border-sage-300 bg-sage-50 text-sage-900'
           : 'border-paper-200 bg-white text-ink-500 hover:border-sage-300 hover:text-ink-700',
       )}
     >
-      <Icon name="ListChecks" size={14} className="text-sage-700" />
-      {t('AgentChat.questionGroup.title', { count })}
+      <Icon name="ListChecks" size={14} className={waiting > 0 && !selected ? 'text-current' : 'text-sage-700'} />
+      {waiting > 0 ? t('AgentChat.panel.goAnswer', { count: waiting }) : t('AgentChat.questionGroup.title', { count })}
       <Icon name="ArrowRight" size={12} className="text-current" />
     </button>
   );
@@ -151,7 +150,63 @@ function TurnQuestionsLine({ count, selected, onSelect }) {
 
 TurnQuestionsLine.propTypes = {
   count: PropTypes.number.isRequired,
+  /** 还没答的题数；只给最新一轮 */
+  waiting: PropTypes.number.isRequired,
   selected: PropTypes.bool.isRequired,
+  onSelect: PropTypes.func.isRequired,
+};
+
+/** 窄屏的「讲解 / 问题」标签，问题标签显示待答数。 */
+function LessonTabs({ tab, waiting, onSelect }) {
+  const { t } = useTranslation();
+  const tabs = [
+    { id: 'lecture', label: t('AgentChat.panel.tabLecture'), controls: 'lesson-lecture' },
+    { id: 'questions', label: t('AgentChat.panel.tabQuestions'), controls: 'lesson-questions' },
+  ];
+  const move = (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const next = tab === 'lecture' ? 'questions' : 'lecture';
+    onSelect(next);
+    event.currentTarget.parentElement.querySelector(`[data-tab="${next}"]`)?.focus();
+  };
+  return (
+    <div role="tablist" aria-label={t('AgentChat.panel.label')} className="mx-auto flex w-full max-w-3xl gap-1 px-4 pb-2 pt-1 sm:px-6">
+      {tabs.map((item) => {
+        const selected = tab === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            data-tab={item.id}
+            aria-selected={selected}
+            aria-controls={item.controls}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onSelect(item.id)}
+            onKeyDown={move}
+            className={cn(
+              'flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-sm text-body transition-colors duration-fast',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500/40',
+              selected ? 'bg-white font-medium text-ink-900 shadow-soft' : 'text-ink-500 hover:text-ink-900',
+            )}
+          >
+            {item.label}
+            {item.id === 'questions' && waiting > 0 && (
+              <span className="min-w-5 rounded-pill bg-sage-500 px-1.5 text-caption font-medium tabular-nums text-white">
+                {waiting}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+LessonTabs.propTypes = {
+  tab: PropTypes.oneOf(['lecture', 'questions']).isRequired,
+  waiting: PropTypes.number.isRequired,
   onSelect: PropTypes.func.isRequired,
 };
 
@@ -159,7 +214,6 @@ function AgentChatPage() {
   const { t } = useTranslation();
   const [inputText, setInputText] = useState('');
   const inputRef = useRef(null);
-  const [openQuestionId, setOpenQuestionId] = useState(null);
   const [optionHintDismissed, setOptionHintDismissed] = useState(false);
 
   // 老用户自定义过主提示词时提示一次（localStorage 持久化关闭态，只出现一次）
@@ -253,35 +307,20 @@ function AgentChatPage() {
         ),
     );
 
-  const openQuestion = useMemo(() => {
-    if (!openQuestionId) return null;
-    for (const turn of session.renderedTurns) {
-      const found = turn.questions.find((question) => question.id === openQuestionId);
-      if (found) return found;
-    }
-    return null;
-  }, [openQuestionId, session.renderedTurns]);
-
   // 引用跳转：查看原文时答题卡只隐藏不卸载，保留已输入的内容
   const scrollRef = useRef(null);
-  const { active: viewingReference, jump, goBack, reset: resetReference } = useReferenceJump(scrollRef);
+  const { active: viewingReference, jump, goBack: goBackInLecture, reset: resetReference } = useReferenceJump(scrollRef);
   const references = useDeferredValue(session.references);
-  const referenceValue = useMemo(() => ({ references, jump }), [references, jump]);
   useEffect(() => resetReference(), [session.conversationId, resetReference]);
-  const handleOpenQuestion = useCallback(
-    (questionId) => {
-      resetReference();
-      setOpenQuestionId(questionId);
-    },
-    [resetReference],
-  );
 
-  // 宽屏双栏：左讲解、右计划与问题。两种布局共用同一棵正文 DOM，只换样式，避免交互图重载
+  // 有计划或问题时进入课堂布局：宽屏左讲解、右路径与题卡；窄屏为「讲解 / 问题」两个标签。
+  // 两种布局共用同一棵正文 DOM 与同一个题卡实例，只换样式，避免交互图重载、草稿丢失
   const wide = useMediaQuery('(min-width: 1024px)');
-  const twoColumn =
-    wide &&
-    (Boolean(session.learningPlan) ||
-      renderedTurns.some((turn) => mergeQuestions(turn.questions, turn.blocks).length > 0));
+  const hasLesson =
+    Boolean(session.learningPlan) ||
+    renderedTurns.some((turn) => mergeQuestions(turn.questions, turn.blocks).length > 0);
+  const twoColumn = wide && hasLesson;
+  const tabbed = !wide && hasLesson;
   const deskRef = useRef(null);
   const latestTurn = renderedTurns.at(-1) ?? null;
   // 选中的旧轮只在「最新一轮」没变时有效，新一轮开始或切换会话后自动回到最新
@@ -291,12 +330,63 @@ function AgentChatPage() {
       ? renderedTurns.findIndex((turn) => turn.id === picked.id)
       : -1;
   const pickedTurn = pickedIndex >= 0 ? renderedTurns[pickedIndex] : null;
+
+  const latestQuestions = latestTurn
+    ? countQuestions(mergeQuestions(latestTurn.questions, latestTurn.blocks))
+    : 0;
+  const latestWaiting = latestTurn
+    ? mergeQuestions(latestTurn.questions, latestTurn.blocks).filter(
+        (question) => question.resolution !== 'superseded' && (question.state === 'pending' || question.state === PREPARING),
+      ).length
+    : 0;
+
+  // 窄屏标签：选择只对当前这一轮有效，新一轮开始时回到讲解。问题就绪时不自动切换
+  const [tabChoice, setTabChoice] = useState(null);
+  const tab = tabbed && tabChoice && tabChoice.latestId === latestTurn?.id ? tabChoice.tab : 'lecture';
+  const showTabs = tabbed && (latestQuestions > 0 || tab === 'questions');
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  const latestIdRef = useRef(latestTurn?.id);
+  latestIdRef.current = latestTurn?.id;
+  // 两个标签各自记住滚动位置
+  const tabScroll = useRef({});
+  const switchTab = useCallback((next) => {
+    const root = scrollRef.current;
+    if (!root || tabRef.current === next) return;
+    tabScroll.current[tabRef.current] = root.scrollTop;
+    flushSync(() => setTabChoice({ tab: next, latestId: latestIdRef.current }));
+    root.scrollTop = tabScroll.current[next] ?? 0;
+  }, []);
+
+  // 从「问题」跳到引用：先切到讲解；「回到原处」再切回问题并还原位置
+  const jumpOrigin = useRef(null);
+  const jumpAnywhere = useCallback((target, source) => {
+    if (!jumpOrigin.current && tabRef.current === 'questions') {
+      jumpOrigin.current = { scrollTop: scrollRef.current?.scrollTop ?? 0 };
+      flushSync(() => setTabChoice({ tab: 'lecture', latestId: latestIdRef.current }));
+    }
+    jump(target, source);
+  }, [jump]);
+  const goBack = () => {
+    const origin = jumpOrigin.current;
+    jumpOrigin.current = null;
+    if (origin) flushSync(() => setTabChoice({ tab: 'questions', latestId: latestIdRef.current }));
+    goBackInLecture();
+    if (origin && scrollRef.current) scrollRef.current.scrollTop = origin.scrollTop;
+  };
+  const resetJump = useCallback(() => {
+    jumpOrigin.current = null;
+    resetReference();
+  }, [resetReference]);
+  const referenceValue = useMemo(() => ({ references, jump: jumpAnywhere }), [references, jumpAnywhere]);
+
   const showTurnQuestions = (turnId) => {
     setPicked({ id: turnId, latestId: latestTurn?.id });
+    if (tabbed) switchTab('questions');
     deskRef.current?.focus({ preventScroll: true });
   };
   const viewportHeight = useClientHeight(scrollRef);
-  const anchor = useTurnAnchor({ scrollRef, turn: latestTurn, enabled: twoColumn, onAnchor: resetReference });
+  const anchor = useTurnAnchor({ scrollRef, turn: latestTurn, enabled: hasLesson, onAnchor: resetJump });
 
   const trimmedInput = inputText.trim();
   const canSend = configReady && session.canSendMessage && trimmedInput.length > 0;
@@ -319,25 +409,15 @@ function AgentChatPage() {
     inputRef.current?.focus();
   };
 
-  const handleLevelSelect = (level, content) => {
-    if (!openQuestion) return;
-    session.submitAnswer(levelSelectToSubmission(openQuestion.id, level, content));
-    setOpenQuestionId(null);
-  };
-
   const handlePlanRequest = (text) => {
-    setOpenQuestionId(null);
     session.requestPlanChange(text);
   };
 
   const handleContinue = () => {
-    setOpenQuestionId(null);
     session.continueTeaching();
   };
 
-  /** 立即讲解：其余题会暂缓，因此关闭当前打开的答题卡。 */
   const handleExplain = (questionId) => {
-    setOpenQuestionId(null);
     session.explainQuestion({ questionId });
   };
 
@@ -445,6 +525,9 @@ function AgentChatPage() {
             onRequestChange={handlePlanRequest}
           />
         )}
+        {showTabs && (
+          <LessonTabs tab={tab} waiting={latestWaiting} onSelect={switchTab} />
+        )}
       </header>
 
       {history.loadFailure && (
@@ -535,7 +618,13 @@ function AgentChatPage() {
             : 'grid-cols-[minmax(0,1fr)]',
         )}
       >
-        <div className="col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl px-4 py-8 sm:px-6">
+        <div
+          id="lesson-lecture"
+          className={cn(
+            'col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl px-4 py-8 sm:px-6',
+            tab === 'questions' && 'hidden',
+          )}
+        >
           {/* 恢复完成前不显示空态，避免「历史里明明有会话」却先闪一下空提示 */}
           {history.ready && renderedTurns.length === 0 && (
             <div className="flex min-h-[58vh] flex-col items-center justify-center gap-6 pb-10 text-center">
@@ -620,19 +709,12 @@ function AgentChatPage() {
                 </div>
               )}
 
-              {twoColumn ? (
+              {hasLesson && (
                 <TurnQuestionsLine
                   count={countQuestions(mergeQuestions(turn.questions, turn.blocks))}
-                  selected={turn.id === (pickedTurn ?? latestTurn)?.id}
+                  waiting={index === renderedTurns.length - 1 ? latestWaiting : 0}
+                  selected={twoColumn && turn.id === (pickedTurn ?? latestTurn)?.id}
                   onSelect={() => showTurnQuestions(turn.id)}
-                />
-              ) : (
-                <QuestionGroup
-                  questions={turn.questions}
-                  blocks={turn.blocks}
-                  onOpen={handleOpenQuestion}
-                  onSkip={(questionId) => session.skipQuestion({ questionId })}
-                  onExplain={handleExplain}
                 />
               )}
 
@@ -674,16 +756,15 @@ function AgentChatPage() {
                   {t('AgentChat.page.retry')}
                 </Button>
               )}
-              {twoColumn && index === renderedTurns.length - 1 && generating}
+              {index === renderedTurns.length - 1 && generating}
             </div>
             );
           })}
 
-            {!twoColumn && generating}
           </div>
         </div>
 
-      {twoColumn && (
+      {hasLesson && (
         <LessonPanel
           key={session.conversationId ?? 'new'}
           plan={session.learningPlan}
@@ -702,11 +783,13 @@ function AgentChatPage() {
           onSkip={(questionId) => session.skipQuestion({ questionId })}
           onExplain={handleExplain}
           height={viewportHeight}
+          layout={twoColumn ? LAYOUT_SIDE : LAYOUT_TAB}
+          visible={twoColumn || tab === 'questions'}
         />
       )}
 
       {/* 输入区吸附在正文底部，上沿渐隐，滚动时正文从它下面经过 */}
-      <footer className="sticky bottom-0 z-10 col-start-1 row-start-2 bg-paper-50 before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-gradient-to-t before:from-paper-50 before:to-paper-50/0">
+      <footer className={cn('sticky bottom-0 z-10 col-start-1 row-start-2 bg-paper-50', tab === 'questions' && 'hidden', 'before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-gradient-to-t before:from-paper-50 before:to-paper-50/0')}>
         {viewingReference && (
           <div className="pointer-events-none absolute inset-x-0 bottom-full z-10 mb-2 flex justify-center">
             <Button intent="primary" size="sm" className="pointer-events-auto shadow-lift" onClick={goBack}>
@@ -741,7 +824,7 @@ function AgentChatPage() {
               onKeyDown={handleKeyDown}
               placeholder={
                 session.isAwaitingUser
-                  ? t(twoColumn ? 'AgentChat.page.placeholderAwaitingSide' : 'AgentChat.page.placeholderAwaiting')
+                  ? t(twoColumn ? 'AgentChat.page.placeholderAwaitingSide' : tabbed ? 'AgentChat.page.placeholderAwaitingTab' : 'AgentChat.page.placeholderAwaiting')
                   : t('AgentChat.page.placeholderSend')
               }
               disabled={!configReady}
@@ -785,29 +868,6 @@ function AgentChatPage() {
       </div>
       </main>
 
-      {/* 宽屏在题卡里就地作答，不用浮层 */}
-      {openQuestion && !twoColumn && (
-        // 全屏定位容器：
-        // AnswerCard 桌面端靠 Draggable bounds="parent" + absolute 居中，
-        // 父容器必须撑满视口且不占文档流，否则浮层位置跳脱、挤压页面
-        <div className={cn('pointer-events-none fixed inset-0 z-[9999]', viewingReference && 'hidden')}>
-          {openQuestion.optionsStatus === 'unavailable' && (
-            <div className="absolute left-1/2 top-4 -translate-x-1/2 rounded-sm border border-paper-200 bg-paper-50 px-3 py-2 text-small text-ink-700 shadow-lift">
-              {t('AgentChat.page.optionsUnavailableHint')}
-            </div>
-          )}
-          <AnswerCard
-            key={openQuestion.id}
-            question={toAnswerCardModel(openQuestion)}
-            answerSettled
-            onLevelSelect={handleLevelSelect}
-            extra={<ReferenceChips refs={openQuestion.refs} className="mt-2" />}
-            onExplain={() => handleExplain(openQuestion.id)}
-            onClose={() => setOpenQuestionId(null)}
-          />
-        </div>
-      )}
-
       <DebugDrawer
         open={debugOpen && debugLog.enabled}
         records={debugLog.records}
@@ -830,7 +890,6 @@ function AgentChatPage() {
           setConfigSnapshot(readConfigSnapshot());
           debugLog.refresh();
           history.refreshAfterImport();
-          setOpenQuestionId(null);
           setShowMigrationNotice(readMainPromptMigrationState({ storage: localStorage,
             builtIns: BUILT_IN_MAIN_PROMPTS }).shouldNotify);
         }}

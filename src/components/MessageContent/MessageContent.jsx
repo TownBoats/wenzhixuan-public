@@ -35,10 +35,10 @@ function isStreamingExplainCardBlock(block) {
 
 /**
  * ask_question 的展示约定（2026-10-20 与用户拍板）：
- * 用户只关心「问题是什么」，不关心工具调用本身——问题就绪后由 QuestionGroup 磁贴接管展示。
+ * 用户只关心「问题是什么」，不关心工具调用本身——问题就绪后由题卡（QuestionDeck）接管展示。
  *   - ready（含候选答案不可用）：不渲染。同一问题下方已有磁贴，再摆一张工具卡是重复打扰；
  *     「手动作答」等状态磁贴上已有表达。
- *   - running：不渲染。准备中的磁贴在 QuestionGroup 里与待作答磁贴融合渲染
+ *   - running：不渲染。准备中的题在题卡里原地变为待答
  *     （同一 toolCallId 原地转化），消息流里不再放占位卡。
  *   - rejected / failed：一行灰字交代「这次提问没发出去」，不暴露工具名 / toolCallId 等技术细节
  *     （细节仍可从投影数据里查）。
@@ -91,7 +91,7 @@ AskQuestionTrace.propTypes = {
  *
  * - key 必须带 runId：SDK 的 partId 每次流内自增，重试后会重复
  * - reasoning 默认折叠
- * - 就绪的 ask_question 由 QuestionGroup 展示，这里只在被拒绝或失败时留一行提示
+ * - 就绪的 ask_question 由题卡展示，这里只在被拒绝或失败时留一行提示
  */
 
 function ThinkingBlock({ text }) {

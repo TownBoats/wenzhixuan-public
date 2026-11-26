@@ -53,7 +53,7 @@ export function ReferenceChips({ refs, className }) {
               event.stopPropagation();
               jump(target, event.currentTarget);
             }}
-            className="inline-flex max-w-full items-center gap-1 rounded-pill border border-sage-300/50 bg-white px-2 py-0.5 text-caption text-sage-700 transition-colors duration-fast hover:bg-sage-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500/30"
+            className="inline-flex max-w-full items-center gap-1 rounded-pill border border-sage-300/50 bg-white px-2 py-0.5 max-lg:min-h-8 max-lg:px-2.5 text-caption text-sage-700 transition-colors duration-fast hover:bg-sage-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500/30"
           >
             <Icon name={target.kind === 'figure' ? 'Image' : 'BookOpen'} size={12} className="text-current" />
             <span className="truncate">{label}</span>

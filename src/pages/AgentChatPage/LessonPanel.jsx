@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@/components/ui';
+import { Button, cn } from '@/components/ui';
 import { RESOLUTION_SUPERSEDED } from '../../utils/conversationState';
 import LearningPath from './LearningPath';
 import QuestionDeck, { QuestionNotes } from './QuestionDeck';
 import { PREPARING, mergeQuestions } from './mergeQuestions';
 
+export const LAYOUT_SIDE = 'side';
+export const LAYOUT_TAB = 'tab';
+
 const isSuperseded = (question) => question.resolution === RESOLUTION_SUPERSEDED;
 const isWaiting = (question) => question.state === 'pending' || question.state === PREPARING;
 
 /**
- * LessonPanel：宽屏右侧，学习路径加题卡。
+ * LessonPanel：学习路径加题卡。宽屏在右侧吸附；窄屏作为「问题」标签页，路径交给页头的计划行。
+ * 两种布局是同一个组件实例，跨断点缩放时草稿不丢。
  *
  * - 有题要答时路径收成细脊，没题时展开成完整计划；用户的开合只对当前这一轮有效
  * - 查看旧轮时题卡只隐藏不卸载，草稿保留
@@ -33,6 +37,8 @@ function LessonPanel({
   onSkip,
   onExplain,
   height,
+  layout = LAYOUT_SIDE,
+  visible = true,
 }) {
   const { t } = useTranslation();
   const [choice, setChoice] = useState(null);
@@ -46,7 +52,8 @@ function LessonPanel({
   const hasDesk = Boolean(pickedTurn) || latestQuestions.length > 0;
 
   const chosen = choice?.turnId === latestId ? choice.expanded : null;
-  const expanded = Boolean(plan) && (!hasDesk || (!pickedTurn && (chosen ?? waiting === 0)));
+  const side = layout === LAYOUT_SIDE;
+  const expanded = side && Boolean(plan) && (!hasDesk || (!pickedTurn && (chosen ?? waiting === 0)));
   const choose = (value) => setChoice({ turnId: latestId, expanded: value });
 
   // 最后一题提交后进入新一轮：焦点留在右侧，不掉回页面顶端
@@ -61,10 +68,17 @@ function LessonPanel({
       ref={deskRef}
       tabIndex={-1}
       aria-label={t('AgentChat.panel.label')}
-      style={height ? { height } : undefined}
-      className="sticky top-0 col-start-2 row-span-2 row-start-1 grid h-dvh min-h-0 grid-cols-[4rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] self-start outline-none"
+      id="lesson-questions"
+      style={side && height ? { height } : undefined}
+      className={cn(
+        'outline-none',
+        side
+          ? 'sticky top-0 col-start-2 row-span-2 row-start-1 grid h-dvh min-h-0 grid-cols-[4rem_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] self-start'
+          : 'col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl px-4 py-6 sm:px-6',
+        !visible && 'hidden',
+      )}
     >
-      {plan && (
+      {side && plan && (
         <LearningPath
           plan={plan}
           taught={taught}
@@ -87,7 +101,11 @@ function LessonPanel({
 
       <div
         hidden={expanded}
-        className="col-start-2 row-start-1 min-h-0 overflow-y-auto pb-10 pl-3 pr-6 pt-[clamp(1.25rem,9vh,5.5rem)] scrollbar-none xl:pr-9"
+        className={
+          side
+            ? 'col-start-2 row-start-1 min-h-0 overflow-y-auto pb-10 pl-3 pr-6 pt-[clamp(1.25rem,9vh,5.5rem)] scrollbar-none xl:pr-9'
+            : 'pb-10'
+        }
       >
         {pickedTurn && (
           <div>
@@ -143,6 +161,9 @@ LessonPanel.propTypes = {
   onExplain: PropTypes.func.isRequired,
   /** 与滚动区同高，吸附时始终占满可视区域 */
   height: PropTypes.number,
+  layout: PropTypes.oneOf([LAYOUT_SIDE, LAYOUT_TAB]),
+  /** 窄屏未选中「问题」标签时隐藏（不卸载） */
+  visible: PropTypes.bool,
 };
 
 export default LessonPanel;

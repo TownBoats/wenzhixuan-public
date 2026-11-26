@@ -31,6 +31,11 @@ export function useTurnAnchor({ scrollRef, turn, enabled, onAnchor }) {
     const element = [...root.querySelectorAll('[data-turn]')].find((item) => item.dataset.turn === anchor.id);
     if (!element) return;
     onAnchor();
+    // 焦点随提交的题一起消失时，落到新一轮，不掉回页面顶端
+    const focused = document.activeElement;
+    if (!focused || focused === document.body || !focused.isConnected || !focused.offsetParent) {
+      element.querySelector('[tabindex="-1"]')?.focus({ preventScroll: true });
+    }
     root.scrollTop += element.getBoundingClientRect().top - root.getBoundingClientRect().top - TOP_GAP;
   }, [anchor, onAnchor, scrollRef]);
 
