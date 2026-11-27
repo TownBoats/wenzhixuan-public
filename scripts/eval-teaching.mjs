@@ -62,6 +62,7 @@ const goOn = { goOn: true };
 const SWITCH_TOPICS = {
   binary: ['教我二分查找。', '我只知道每次砍掉一半，不知道区间应该怎么更新', '我不想一直答题，直接教我吧', goOn, goOn, '我明白了，接下来换你问我'],
   bayes: ['教我贝叶斯公式，用疾病检测的例子。', '条件概率我没学过，不知道竖线是什么意思', goOn, goOn, '为什么要除以阳性的总人数？', pick],
+  closure: ['教我 JavaScript 的闭包，我会写基本的函数。', '作用域就是变量能被用到的范围', goOn, explain, goOn, pick],
 };
 const TOPICS = SWITCH ? SWITCH_TOPICS : {
   binary: [

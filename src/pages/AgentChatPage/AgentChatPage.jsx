@@ -525,11 +525,11 @@ function AgentChatPage() {
                 <span className="hidden sm:inline">{t('AgentChat.debug.open')}</span>
               </Button>
             )}
-            <Button intent="ghost" size="sm" onClick={() => setConfigOpen(true)}>
+            <Button intent="ghost" size="sm" onClick={() => setConfigOpen(true)} aria-label={t('AgentChat.page.settings')}>
               <Icon name="SlidersHorizontal" size={14} className="text-current" />
               <span className="hidden sm:inline">{t('AgentChat.page.settings')}</span>
             </Button>
-            <Button intent="ghost" size="sm" onClick={openHistory}>
+            <Button intent="ghost" size="sm" onClick={openHistory} aria-label={t('AgentChat.history.openHistory')}>
               <Icon name="History" size={14} className="text-current" />
               <span className="hidden sm:inline">{t('AgentChat.history.openHistory')}</span>
             </Button>
@@ -538,6 +538,7 @@ function AgentChatPage() {
               intent="secondary"
               size="sm"
               onClick={session.newConversation}
+              aria-label={t('AgentChat.page.newConversation')}
               disabled={session.isRunning}
               title={session.isRunning ? t('AgentChat.history.runningHint') : undefined}
             >
