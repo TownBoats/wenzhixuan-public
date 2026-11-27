@@ -114,6 +114,7 @@
         "tabLecture": "Lesson",
         "tabQuestions": "Questions",
         "goAnswer": "Answer questions ({{count}})",
+        "previewLead": "This turn starts with {{count}} questions:",
         "learning": "Learning",
         "expandPlan": "Expand learning plan",
         "collapsePlan": "Collapse learning plan",

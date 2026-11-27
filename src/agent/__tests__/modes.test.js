@@ -101,8 +101,12 @@ test('system prompt 只由模式决定，外部塞不进自定义提示词', () 
   assert.deepEqual(Object.keys(modes), MODE_IDS);
 });
 
-test('追问的拼装结果与拆分前（1fae9f7 的 socratic.md）逐字相同', () => {
-  assert.equal(createHash('sha256').update(socraticMd).digest('hex'), '6eef8f0383335d9a5873da4136bc49e72ea2108ef65be6f7f94034ce2233d9d1');
+// 拆分后与 1fae9f7 的 socratic.md 逐字相同（6eef8f038333…）；此后只有 D9 的两处：「一轮只推进一个概念」与首轮先铺垫
+test('追问的拼装结果固定：拆分逐字不变，只多出 D9 的两处修改', () => {
+  assert.equal(createHash('sha256').update(socraticMd).digest('hex'), '3a5fa8b0cd8a762116d159499cedf9bfd98d068f42a7accf8f9f5c476f1533e9');
+  assert.equal(socraticMd.includes('**一轮只推进一个概念**'), true);
+  assert.equal(socraticMd.includes('不要只有题目没有正文'), true);
+  assert.equal(socraticMd.includes('摸底的第一轮可以直接问'), false);
 });
 
 test('直接教学：ID 与工具集合同追问，指令不同且不含工具名', () => {

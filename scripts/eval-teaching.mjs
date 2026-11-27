@@ -179,6 +179,7 @@ async function run(state, runMode = mode) {
 async function runTopic(key) {
   let state = createInitialState({ conversationId: 'eval', mode: 'socratic' });
   const turns = [];
+  const reached = new Set();
   for (const [index, action] of TOPICS[key].entries()) {
     const style = styleAt(index);
     state = reduceSession(state, { type: 'CHANGE_TEACHING_STYLE', teachingStyle: style });
@@ -209,6 +210,16 @@ async function runTopic(key) {
       context: tools.filter((part) => part.toolName === 'ask_question').map((part) => part.input?.context ?? null),
       optionErrors: done.option.filter((item) => item.errorCode).map((item) => safe(item.errorCode)),
       plan: projectLearningPlan(state.turns),
+      // 粗略指标：正文提到计划里排在当前概念之后、此前从未成为当前概念的概念名
+      laterMentions: (() => {
+        const plan = projectLearningPlan(state.turns);
+        if (!plan) return [];
+        reached.add(plan.currentConceptId);
+        const index = plan.concepts.findIndex((item) => item.id === plan.currentConceptId);
+        const text = turn.parts.filter((part) => part.type === 'text').map((part) => part.text).join('');
+        return plan.concepts.slice(index + 1).filter((item) => !reached.has(item.id) && text.includes(item.name)).map((item) => item.name);
+      })(),
+      writeHint: turn.questions.filter((item) => item.text.includes('建议用自己的话写')).length,
     });
     const last = turns.at(-1);
     console.log(`[${key}] 第 ${index + 1} 轮（${last.style}）：题=${last.questions.length} ${last.reason} 步数=${last.steps} ${(last.durationMs / 1000).toFixed(1)}s 工具=${last.tools.map((item) => `${item.name}:${item.status}`).join(',')}${last.error ? ` 错误=${last.error}` : ''}`);
@@ -260,6 +271,8 @@ const summary = {
   候选答案可用: rate(questions, (item) => item.optionsStatus === 'ready'),
   漏写context: rate(all.flatMap((turn) => turn.context), (item) => !String(item ?? '').trim()),
   漏写参考答案: rate(all.flatMap((turn) => turn.answers), (item) => !String(item ?? '').trim()),
+  '越界提及（每轮个数）': all.map((turn) => turn.laterMentions?.length ?? 0).join(' '),
+  '手写提示（轮号:前一轮动作）': all.flatMap((turn, index) => (turn.writeHint ? [`${index + 1}:${JSON.stringify(turn.action)}`] : [])).join(' ') || '无',
   '直接教学每轮题数': all.filter((turn) => turn.style === 'direct').map((turn) => turn.questions.length).join(' ') || '无',
   '追问每轮题数': all.filter((turn) => turn.style !== 'direct').map((turn) => turn.questions.length).join(' ') || '无',
   图: tools.filter((item) => item.refId).length,

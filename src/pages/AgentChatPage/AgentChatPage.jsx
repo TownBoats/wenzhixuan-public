@@ -156,6 +156,35 @@ TurnQuestionsLine.propTypes = {
   onSelect: PropTypes.func.isRequired,
 };
 
+/** 这一轮有没有给学生看的正文（思考、工具卡不算）。 */
+const hasLectureText = (turn) =>
+  turn.blocks.some((block) => block.type === 'text' && block.text.trim());
+
+/**
+ * 某一轮只有题、没有正文时（模型直接摸底），讲解区不留空：列出题干摘要。
+ * 只读，作答仍在题卡里。
+ */
+function QuestionPreview({ questions }) {
+  const { t } = useTranslation();
+  const list = questions.filter((question) => question.resolution !== 'superseded' && question.text);
+  if (list.length === 0) return null;
+  return (
+    <div className="rounded-md bg-paper-100/60 px-4 py-3">
+      <p className="text-small text-ink-500">{t('AgentChat.panel.previewLead', { count: list.length })}</p>
+      <ol className="mt-1.5 space-y-1.5">
+        {list.map((question, index) => (
+          <li key={question.toolCallId ?? question.id} className="grid grid-cols-[1.25rem_minmax(0,1fr)] text-body text-ink-700">
+            <span className="tabular-nums text-sage-500">{index + 1}</span>
+            <span className="line-clamp-2 break-words">{question.text}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+QuestionPreview.propTypes = { questions: PropTypes.arrayOf(PropTypes.object).isRequired };
+
 /** 窄屏的「讲解 / 问题」标签，问题标签显示待答数。 */
 function LessonTabs({ tab, waiting, onSelect }) {
   const { t } = useTranslation();
@@ -707,6 +736,10 @@ function AgentChatPage() {
                   <Icon name="Clock" size={14} className="mt-0.5 shrink-0 text-ink-300" />
                   <span>{t('AgentChat.history.interrupted')}</span>
                 </div>
+              )}
+
+              {hasLesson && !hasLectureText(turn) && (
+                <QuestionPreview questions={mergeQuestions(turn.questions, turn.blocks)} />
               )}
 
               {hasLesson && (

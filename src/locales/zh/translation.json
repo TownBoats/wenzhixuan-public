@@ -114,6 +114,7 @@
         "tabLecture": "讲解",
         "tabQuestions": "问题",
         "goAnswer": "去答题（{{count}} 题）",
+        "previewLead": "这一轮先问你 {{count}} 个问题：",
         "learning": "正在学",
         "expandPlan": "展开学习计划",
         "collapsePlan": "收起学习计划",
