@@ -220,6 +220,9 @@ async function runTopic(key) {
         const text = turn.parts.filter((part) => part.type === 'text').map((part) => part.text).join('');
         return plan.concepts.slice(index + 1).filter((item) => !reached.has(item.id) && text.includes(item.name)).map((item) => item.name);
       })(),
+      prose: turn.parts.filter((part) => part.type === 'text').map((part) => part.text).join('')
+        .replace(/```[^]*?```/g, '').replace(/\$\$[^]*?\$\$/g, '').split('\n').filter((line) => !line.trim().startsWith('|')).join('').length,
+      advanced: action?.goOn ? (projectLearningPlan(state.turns)?.currentConceptId ?? null) !== (turns.at(-1)?.plan?.currentConceptId ?? null) : null,
       writeHint: turn.questions.filter((item) => item.text.includes('建议用自己的话写')).length,
     });
     const last = turns.at(-1);
@@ -274,6 +277,8 @@ const summary = {
   漏写参考答案: rate(all.flatMap((turn) => turn.answers), (item) => !String(item ?? '').trim()),
   '越界提及（每轮个数）': all.map((turn) => turn.laterMentions?.length ?? 0).join(' '),
   '手写提示（轮号:前一轮动作）': all.flatMap((turn, index) => (turn.writeHint ? [`${index + 1}:${JSON.stringify(turn.action)}`] : [])).join(' ') || '无',
+  '直接教学正文字数（不含代码、公式、表格）': all.filter((turn) => turn.style === 'direct').map((turn) => turn.prose).join(' ') || '无',
+  '继续后当前概念推进': all.filter((turn) => turn.advanced !== null).map((turn) => (turn.advanced ? '是' : '否')).join(' ') || '无',
   '直接教学每轮题数': all.filter((turn) => turn.style === 'direct').map((turn) => turn.questions.length).join(' ') || '无',
   '追问每轮题数': all.filter((turn) => turn.style !== 'direct').map((turn) => turn.questions.length).join(' ') || '无',
   图: tools.filter((item) => item.refId).length,

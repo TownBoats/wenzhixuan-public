@@ -620,10 +620,22 @@ function requestPlanChange(state, action) {
   return startRequestTurn(state, action, `要求调整学习计划：${request}`, { source: 'plan_request', requestText: request });
 }
 
+/**
+ * 「继续」的消息：附上计划里下一个没讲过的概念，让模型有明确的推进目标。
+ * 没有计划或都讲过时只发固定文案。气泡与 TXT 只显示「继续」。
+ */
+export function continueMessage(turns) {
+  const plan = projectLearningPlan(turns);
+  if (!plan) return CONTINUE_TEXT;
+  const taught = new Set(projectTaughtConcepts(turns));
+  const next = plan.concepts.find((concept) => concept.id !== plan.currentConceptId && !taught.has(concept.id));
+  return next ? `${CONTINUE_TEXT}按计划，下一个没讲过的概念是「${next.name}」。` : CONTINUE_TEXT;
+}
+
 /** 「继续」：只在直接教学下可用。 */
 function continueTeaching(state, action) {
   if (state.teachingStyle !== STYLE_DIRECT) return state;
-  return startRequestTurn(state, action, CONTINUE_TEXT, { source: 'continue' });
+  return startRequestTurn(state, action, continueMessage(state.turns), { source: 'continue' });
 }
 
 /** 不等答完就起新一轮：待答题全部暂缓，已答的题与请求一起发出，一次转换完成。 */

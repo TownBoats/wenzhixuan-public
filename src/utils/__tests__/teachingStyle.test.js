@@ -13,6 +13,7 @@ import { buildSaveSignature } from '../../pages/AgentChatPage/useConversationHis
 import { formatConversationText } from '../conversationText.js';
 import {
   CONTINUE_TEXT,
+  continueMessage,
   collectStudentTexts,
   createInitialState,
   deriveViewState,
@@ -107,6 +108,30 @@ test('继续：没有待答题时不重复旧答案；追问、空会话、缺�
   assert.equal(reduceSession(direct, { ...goOn(2), runId: '' }), direct);
   const empty = reduce(start(), style('direct'));
   assert.equal(reduceSession(empty, goOn(1)), empty);
+});
+
+test('继续：附上计划里下一个没讲过的概念；都讲过时只发固定文案', () => {
+  const planTurn = (id, currentConceptId) => ({
+    id, status: 'completed', parts: [], questions: [],
+    modelMessages: [
+      { role: 'assistant', content: [{ type: 'tool-call', toolCallId: id, toolName: 'update_learning_plan', input: {} }] },
+      { role: 'tool', content: [{ type: 'tool-result', toolCallId: id, toolName: 'update_learning_plan', output: { type: 'json', value: { status: 'ready', plan: {
+        goal: 'g', conventions: [], nextStep: '', currentConceptId,
+        concepts: ['甲', '乙', '丙'].map((name, index) => ({ id: `c${index}`, name, status: 'unknown', requires: [] })),
+      } } } }] },
+    ],
+  });
+  assert.equal(continueMessage([]), CONTINUE_TEXT);
+  assert.equal(continueMessage([planTurn('a', 'c0')]), `${CONTINUE_TEXT}按计划，下一个没讲过的概念是「乙」。`);
+  assert.equal(continueMessage([planTurn('a', 'c0'), planTurn('b', 'c2')]), `${CONTINUE_TEXT}按计划，下一个没讲过的概念是「乙」。`, '跳过的概念仍算没讲过');
+  assert.equal(continueMessage([planTurn('a', 'c0'), planTurn('b', 'c1'), planTurn('c', 'c2')]), CONTINUE_TEXT);
+
+  const state = reduce(createInitialState({ mode: 'socratic' }), style('direct'), send(1), finish(1));
+  const withPlan = { ...state, turns: [{ ...state.turns[0], modelMessages: planTurn('a', 'c0').modelMessages }] };
+  const next = reduceSession(withPlan, goOn(2));
+  assert.match(next.turns[1].userMessage.text, /「乙」/);
+  assert.equal(projectTurns(next.turns)[1].userSource, 'continue');
+  assert.deepEqual(collectStudentTexts(next.turns), ['输入1']);
 });
 
 test('打开会话：按记录恢复，不继承前一会话的方式', () => {
@@ -205,7 +230,7 @@ test('hook：运行取该轮方式，切换不发请求，重试沿用，新会�
   });
   assert.equal(calls.length, 2);
   assert.equal(calls[1].mode, socratic.styles.direct);
-  assert.equal(calls[1].messages.at(-1).content, CONTINUE_TEXT);
+  assert.equal(calls[1].messages.at(-1).content, CONTINUE_TEXT, '没有计划时只发固定文案');
   assert.deepEqual(calls[1].studentTexts, ['开始']);
 
   await act(async () => { box.session.changeTeachingStyle(null); });
