@@ -9,12 +9,19 @@
  * 可选：PROBE_OPTION_MODEL 副模型名（默认同主模型）；PROBE_TOPICS 逗号分隔的主题；
  *   PROBE_STYLES 每轮的教学方式，如 s,s,d,d,d,s（s 追问、d 直接教学，不足时沿用最后一个，默认全追问）；
  *   PROBE_SCENARIO=switch 使用双向切换主题（含「继续」），未设 PROBE_STYLES 时为 s,s,d,d,d,s。
+ *   PROBE_STUDENT：model（默认）= 测试模型按人设扮演学生，读导师的正文和题目后决定动作；
+ *     script = 沿用预先写好的动作（与 2026-11-27 及以前的评估同口径，回答不看题目）。
+ *   PROBE_STUDENT_MODEL 学生模型名（默认同主模型）；PROBE_TURNS 模型学生的轮数（默认 6，首轮固定为开场白）。
  *
  * 对话写入 scripts/eval-teaching.output.json（已被 Git 忽略，不含端点与密钥），供人工评判。
  * 程序只统计结构指标；教学质量由人判断。退出码：0 = 跑完；1 = 配置缺失或全部轮次失败。
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 
+import { createOpenAI } from '@ai-sdk/openai';
+import { generateText } from 'ai';
+
+import { normalizeEndpoint } from '../src/agent/modelAdapter.js';
 import { composeTeaching, createModes, getModeForStyle } from '../src/agent/modes.js';
 import { contextToolDefinitions } from '../src/agent/contextSchemas.js';
 import { runTeachingAgent } from '../src/agent/runTeachingAgent.js';
@@ -32,6 +39,9 @@ const BASE_URL = (process.env.PROBE_BASE_URL || '').trim();
 const API_KEY = (process.env.PROBE_API_KEY || '').trim();
 const MODEL = (process.env.PROBE_MODEL || '').trim();
 const OPTION_MODEL = (process.env.PROBE_OPTION_MODEL || MODEL).trim();
+const STUDENT_MODEL = (process.env.PROBE_STUDENT_MODEL || MODEL).trim();
+const SCRIPTED = process.env.PROBE_STUDENT === 'script';
+const MODEL_TURNS = Math.max(1, Number(process.env.PROBE_TURNS) || 6);
 if (!BASE_URL || !API_KEY || !MODEL) {
   console.error('缺少环境变量。需要 PROBE_BASE_URL / PROBE_API_KEY / PROBE_MODEL 三个都设置。');
   process.exit(1);
@@ -107,6 +117,133 @@ const TOPICS = SWITCH ? SWITCH_TOPICS : {
   ],
 };
 
+/**
+ * 模型学生的人设：开场白固定（与脚本首轮一致），之后的动作由学生模型读对话决定。
+ * 人设写明会什么、不会什么、常见误解和作答习惯，让回答随导师的讲法变化，又不会一下子全懂。
+ */
+const PERSONAS = {
+  binary: {
+    opening: SWITCH ? SWITCH_TOPICS.binary[0] : TOPICS.binary[0],
+    profile: '大一学生，会写 for/while 循环和数组遍历，听说过二分查找“每次砍掉一半”，但自己写总在边界上出错：分不清 hi 指最后一个元素还是最后一个之后，循环条件该写 < 还是 <=。没学过循环不变式。',
+  },
+  bayes: {
+    opening: SWITCH ? SWITCH_TOPICS.bayes[0] : TOPICS.bayes[0],
+    profile: '文科大二学生，会算百分比和简单分数，高中学过一点概率（抛硬币、摸球），没学过条件概率，看到 P(A|B) 不知道竖线什么意思。直觉上以为“检测准确率 99%，阳性就有 99% 概率患病”。',
+  },
+  closure: {
+    opening: SWITCH ? SWITCH_TOPICS.closure[0] : TOPICS.closure[0],
+    profile: '前端初学者，会写函数、if、数组方法，知道 let/const，但说不清作用域查找规则；没写过返回函数的函数，觉得函数执行完里面的变量就“没了”。',
+  },
+  derivative: {
+    opening: TOPICS.derivative[0],
+    profile: '高一学生，会算直线斜率（上升高度除以水平距离），对“无限接近”“极限”只有模糊印象，不理解为什么可以让 Δx 趋近 0 又能除以它。代数运算一般，展开 (x+h)² 偶尔出错。',
+  },
+  inflation: {
+    opening: TOPICS.inflation[0],
+    profile: '高中生，没学过经济学，觉得通胀就是“东西变贵了”，听说过“印钱太多会通胀”但说不出机制；不清楚物价水平和某样东西涨价的区别。只想弄懂原因，对怎么治理不感兴趣。',
+  },
+};
+
+const STUDENT_RULES = `你在扮演一名正在用学习软件自学的学生，和一位 AI 导师对话。你不是老师，也不是在评测导师。
+
+# 你的背景
+{profile}
+
+# 怎么扮演
+- 只用你背景里的知识和导师已经讲过的内容作答。没讲过、你也不会的，就说不会，或者凭直觉猜一个，可以猜错；不要表现出超出背景的知识，也不要一下子全懂。
+- 背景里写的误解和薄弱点要真实表现出来：碰到相关的题，按误解去答或在那一步算错，直到导师专门针对它讲清楚为止；讲清楚之后也可能还会再错一次。
+- 你跟不跟得上取决于导师讲得清不清楚：讲得清楚、有例子，你能接住；跳步、术语多、例子少，你会困惑、答错或答得含糊。题目要用到导师还没讲过的东西时，你大多答不出来或答错。
+- 你是普通学生，不是学霸：大约三成的题会答错或只答对一半，算术偶尔出错，很少一次说全理由。
+- 像真实学生一样作答：口语化，一般一两句，不写成标准答案，不用 Markdown。
+- 你学东西是为了弄懂，觉得懂了就想往下走；被反复问同一件事会不耐烦，可以直说或要求往下讲。
+- 选项是软件替你预先写好的几档回答。某个选项正好是你想说的，可以直接点它省得打字；否则自己写。
+
+# 这一轮你能做的操作（只选一种）
+{actions}
+
+# 输出
+只输出一个 JSON 对象，不要其他文字。必须带 "note"：一句话说明你为什么这么做，只用于评估记录，导师看不到。`;
+
+const LEVEL_NAMES = { none: '完全不懂', heard: '听说过', basic: '入门', familiar: '比较熟', expert: '很熟' };
+
+/** 学生能看到的导师输出：正文（去掉引用链接的地址）、图的标题、题目与候选答案。 */
+function tutorView(turn) {
+  const text = turn.parts.filter((part) => part.type === 'text').map((part) => part.text).join('')
+    .replace(/\]\(#[^)]*\)/g, ']').trim();
+  const figures = turn.parts.filter((part) => part.type === 'tool' && ['visualize', 'explain_card'].includes(part.toolName))
+    .map((part) => `[导师给了一张图：${part.input?.title ?? '无标题'}]`);
+  const questions = turn.questions.map((question, index) => {
+    const options = (question.options ?? []).map((option) => `    - ${option.level}（${LEVEL_NAMES[option.level] ?? option.level}）：${option.text}`);
+    return [`题 ${index + 1}：${question.text}`, ...(options.length ? ['  可点选的回答：', ...options] : ['  （没有可点选的回答，只能自己写）'])].join('\n');
+  });
+  return [text || '（这一轮没有正文）', ...figures, ...questions].join('\n\n');
+}
+
+function actionList({ pending, direct }) {
+  const items = pending > 0
+    ? [`{"action":"answer","answers":[...]}：回答导师这一轮的 ${pending} 道题，数组按题号顺序，每项是 {"write":"你写的回答"}、{"pick":"档位，如 basic"} 或 {"skip":true}（这题先不答）`,
+      '{"action":"explain"}：第 1 题想不出来，请导师直接讲给你']
+    : ['{"action":"message","text":"你想对导师说的话"}：提问、回应或提要求'];
+  items.push('{"action":"plan","text":"你的要求"}：要求调整学习计划，比如跳过、放慢、换重点');
+  if (direct) items.push('{"action":"continue"}：点「继续」按钮，让导师往下讲');
+  return items.map((item) => `- ${item}`).join('\n');
+}
+
+/** 学生模型决定下一步动作；返回与脚本动作同形的对象，外加 note 与原始输出。 */
+async function studentAct({ key, state, history, direct }) {
+  const pending = (state.turns.at(-1)?.questions ?? []).filter((item) => item.state === 'pending').length;
+  const system = STUDENT_RULES.replace('{profile}', PERSONAS[key].profile).replace('{actions}', actionList({ pending, direct }));
+  const transcript = history.map((item, index) => `【第 ${index + 1} 轮】\n你：${item.student}\n\n导师：\n${item.tutor}`).join('\n\n');
+  const model = createOpenAI({ baseURL: normalizeEndpoint(BASE_URL), apiKey: API_KEY }).chat(STUDENT_MODEL);
+  let raw = '';
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const result = await generateText({
+        model, system, maxRetries: 1, abortSignal: AbortSignal.timeout(90_000),
+        messages: [{ role: 'user', content: `${transcript}\n\n现在轮到你。按要求输出 JSON。` }],
+      });
+      raw = result.text;
+      const parsed = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
+      const action = toAction(parsed, { pending, direct });
+      if (action) return { action, note: String(parsed.note ?? ''), raw };
+    } catch (error) {
+      raw = raw || `错误：${safe(error.message)}`;
+    }
+  }
+  // 两次都不可用：按“没想好”处理，不让评估中断
+  return { action: pending > 0 ? { answers: [] } : '继续', note: '学生模型输出不可用，按默认动作处理', raw: safe(raw) };
+}
+
+/** 把学生模型的 JSON 变成脚本动作的形状；动作不合当前状态时就近改写，实在不行返回 null 重试。 */
+function toAction(parsed, { pending, direct }) {
+  const text = typeof parsed.text === 'string' ? parsed.text.trim() : '';
+  switch (parsed.action) {
+    case 'answer':
+      if (!Array.isArray(parsed.answers)) return null;
+      if (pending > 0) return { answers: parsed.answers };
+      return parsed.answers.map((item) => item?.write).filter(Boolean).join('；') || null;
+    case 'explain': return pending > 0 ? explain : null;
+    case 'message': return text ? (pending > 0 ? { answers: Array(pending).fill({ write: text }) } : text) : null;
+    case 'plan': return text ? { plan: text } : null;
+    case 'continue': return direct ? goOn : null;
+    default: return null;
+  }
+}
+
+/** 学生这一步在对话记录里的样子（学生模型下一轮能看到自己做过什么）。 */
+function describeAction(action, questions) {
+  if (typeof action === 'string') return action;
+  if (action.goOn) return '（点了「继续」）';
+  if (action.explain) return '（点了「讲给我」）';
+  if (action.plan) return `（要求调整计划）${action.plan}`;
+  if (action.pick) return '（点选了最高档回答）';
+  return (action.answers ?? []).map((item, index) => {
+    if (item?.write) return `题 ${index + 1}：${item.write}`;
+    if (item?.pick) return `题 ${index + 1}：（点选）${questions[index]?.options?.find((option) => option.level === item.pick)?.text ?? item.pick}`;
+    return `题 ${index + 1}：（跳过）`;
+  }).join('\n') || '（全部跳过）';
+}
+
 const selected = (process.env.PROBE_TOPICS || Object.keys(TOPICS).join(','))
   .split(',').map((item) => item.trim()).filter((item) => TOPICS[item]);
 if (selected.length === 0) {
@@ -137,6 +274,18 @@ function nextTurn(state, action, id) {
     return reduceSession(state, { type: 'SEND_MESSAGE', conversationId: 'eval', text, ...ids });
   }
   if (action.explain) return reduceSession(state, { type: 'EXPLAIN_QUESTION', questionId: pending[0].id, ...ids });
+  if (action.answers) {
+    let next = state;
+    for (const [index, question] of pending.entries()) {
+      const item = action.answers[index] ?? {};
+      const option = item.pick ? (question.options ?? []).find((candidate) => candidate.level === item.pick) : null;
+      const text = option?.text ?? (typeof item.write === 'string' ? item.write.trim() : '');
+      next = text
+        ? reduceSession(next, { type: 'SUBMIT_ANSWER', questionId: question.id, ...ids, answer: text, selectedLevel: option?.level })
+        : reduceSession(next, { type: 'SKIP_QUESTION', questionId: question.id, ...ids });
+    }
+    return next;
+  }
   let next = state;
   for (const question of pending) {
     const option = action.pick ? question.options.at(-1) : null;
@@ -181,9 +330,16 @@ async function runTopic(key) {
   let state = createInitialState({ conversationId: 'eval', mode: 'socratic' });
   const turns = [];
   const reached = new Set();
-  for (const [index, action] of TOPICS[key].entries()) {
+  const history = [];
+  const total = SCRIPTED ? TOPICS[key].length : MODEL_TURNS;
+  for (let index = 0; index < total; index += 1) {
     const style = styleAt(index);
     state = reduceSession(state, { type: 'CHANGE_TEACHING_STYLE', teachingStyle: style });
+    const pendingQuestions = (state.turns.at(-1)?.questions ?? []).filter((item) => item.state === 'pending');
+    const decided = SCRIPTED || index === 0
+      ? { action: SCRIPTED ? TOPICS[key][index] : PERSONAS[key].opening, note: null }
+      : await studentAct({ key, state, history, direct: style === 'direct' });
+    const { action } = decided;
     const advanced = nextTurn(state, action, `${key}${index}`);
     if (!advanced || advanced === state) {
       turns.push({ action, skipped: true });
@@ -194,8 +350,13 @@ async function runTopic(key) {
     const turn = state.turns.at(-1);
     const tools = turn.parts.filter((part) => part.type === 'tool');
     const plans = tools.filter((part) => part.toolName === 'update_learning_plan');
+    history.push({ student: describeAction(action, pendingQuestions), tutor: tutorView(turn) });
+    const plan = projectLearningPlan(state.turns);
+    const before = turns.at(-1)?.plan;
+    const beforeStatus = before?.concepts.find((item) => item.id === before.currentConceptId)?.status;
     turns.push({
       action,
+      studentNote: decided.note,
       style: style ?? 'socratic',
       reason: done.result.reason,
       error: turn.error,
@@ -224,6 +385,8 @@ async function runTopic(key) {
         .replace(/```[^]*?```/g, '').replace(/\$\$[^]*?\$\$/g, '').split('\n').filter((line) => !line.trim().startsWith('|')).join('').length,
       advanced: action?.goOn ? (projectLearningPlan(state.turns)?.currentConceptId ?? null) !== (turns.at(-1)?.plan?.currentConceptId ?? null) : null,
       writeHint: turn.questions.filter((item) => item.text.includes('建议用自己的话写')).length,
+      // 本轮开始时当前概念已是自称会或已验证，本轮结束仍停在它上面（null = 不适用）
+      stayAfterClaim: ['claimed', 'verified'].includes(beforeStatus) ? plan?.currentConceptId === before.currentConceptId : null,
     });
     const last = turns.at(-1);
     console.log(`[${key}] 第 ${index + 1} 轮（${last.style}）：题=${last.questions.length} ${last.reason} 步数=${last.steps} ${(last.durationMs / 1000).toFixed(1)}s 工具=${last.tools.map((item) => `${item.name}:${item.status}`).join(',')}${last.error ? ` 错误=${last.error}` : ''}`);
@@ -279,6 +442,16 @@ const summary = {
   '手写提示（轮号:前一轮动作）': all.flatMap((turn, index) => (turn.writeHint ? [`${index + 1}:${JSON.stringify(turn.action)}`] : [])).join(' ') || '无',
   '直接教学正文字数（不含代码、公式、表格）': all.filter((turn) => turn.style === 'direct').map((turn) => turn.prose).join(' ') || '无',
   '继续后当前概念推进': all.filter((turn) => turn.advanced !== null).map((turn) => (turn.advanced ? '是' : '否')).join(' ') || '无',
+  学生: SCRIPTED ? '脚本' : `模型（${STUDENT_MODEL}）`,
+  '每个主题的当前概念停留轮数': topics.map((topic) => {
+    const runs = [];
+    for (const turn of topic.turns) {
+      const id = turn.plan?.currentConceptId ?? '-';
+      if (runs.at(-1)?.id === id) runs.at(-1).count += 1; else runs.push({ id, count: 1 });
+    }
+    return `${topic.key}:${runs.map((item) => item.count).join('-')}`;
+  }).join(' '),
+  '自称会或已验证后仍停留': rate(all.filter((turn) => turn.stayAfterClaim != null), (turn) => turn.stayAfterClaim),
   '直接教学每轮题数': all.filter((turn) => turn.style === 'direct').map((turn) => turn.questions.length).join(' ') || '无',
   '追问每轮题数': all.filter((turn) => turn.style !== 'direct').map((turn) => turn.questions.length).join(' ') || '无',
   图: tools.filter((item) => item.refId).length,
