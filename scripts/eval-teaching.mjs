@@ -123,23 +123,23 @@ const TOPICS = SWITCH ? SWITCH_TOPICS : {
  */
 const PERSONAS = {
   binary: {
-    opening: SWITCH ? SWITCH_TOPICS.binary[0] : TOPICS.binary[0],
+    opening: TOPICS.binary?.[0],
     profile: '大一学生，会写 for/while 循环和数组遍历，听说过二分查找“每次砍掉一半”，但自己写总在边界上出错：分不清 hi 指最后一个元素还是最后一个之后，循环条件该写 < 还是 <=。没学过循环不变式。',
   },
   bayes: {
-    opening: SWITCH ? SWITCH_TOPICS.bayes[0] : TOPICS.bayes[0],
+    opening: TOPICS.bayes?.[0],
     profile: '文科大二学生，会算百分比和简单分数，高中学过一点概率（抛硬币、摸球），没学过条件概率，看到 P(A|B) 不知道竖线什么意思。直觉上以为“检测准确率 99%，阳性就有 99% 概率患病”。',
   },
   closure: {
-    opening: SWITCH ? SWITCH_TOPICS.closure[0] : TOPICS.closure[0],
+    opening: TOPICS.closure?.[0],
     profile: '前端初学者，会写函数、if、数组方法，知道 let/const，但说不清作用域查找规则；没写过返回函数的函数，觉得函数执行完里面的变量就“没了”。',
   },
   derivative: {
-    opening: TOPICS.derivative[0],
+    opening: TOPICS.derivative?.[0],
     profile: '高一学生，会算直线斜率（上升高度除以水平距离），对“无限接近”“极限”只有模糊印象，不理解为什么可以让 Δx 趋近 0 又能除以它。代数运算一般，展开 (x+h)² 偶尔出错。',
   },
   inflation: {
-    opening: TOPICS.inflation[0],
+    opening: TOPICS.inflation?.[0],
     profile: '高中生，没学过经济学，觉得通胀就是“东西变贵了”，听说过“印钱太多会通胀”但说不出机制；不清楚物价水平和某样东西涨价的区别。只想弄懂原因，对怎么治理不感兴趣。',
   },
 };
@@ -385,6 +385,13 @@ async function runTopic(key) {
         .replace(/```[^]*?```/g, '').replace(/\$\$[^]*?\$\$/g, '').split('\n').filter((line) => !line.trim().startsWith('|')).join('').length,
       advanced: action?.goOn ? (projectLearningPlan(state.turns)?.currentConceptId ?? null) !== (turns.at(-1)?.plan?.currentConceptId ?? null) : null,
       writeHint: turn.questions.filter((item) => item.text.includes('建议用自己的话写')).length,
+      // 正文和题目里、链接地址以外出现的概念 id
+      idLeaks: (() => {
+        const visible = [turn.parts.filter((part) => part.type === 'text').map((part) => part.text).join(''), ...turn.questions.map((item) => item.text)]
+          .join('\n').replace(/\]\(#[^)]*\)/g, ']');
+        return (plan?.concepts ?? []).map((item) => item.id)
+          .filter((id) => /[_\d]|^[a-z]+$/i.test(id) && new RegExp(`(^|[^A-Za-z0-9_])${id}($|[^A-Za-z0-9_])`).test(visible));
+      })(),
       // 本轮开始时当前概念已是自称会或已验证，本轮结束仍停在它上面（null = 不适用）
       stayAfterClaim: ['claimed', 'verified'].includes(beforeStatus) ? plan?.currentConceptId === before.currentConceptId : null,
     });
@@ -451,6 +458,7 @@ const summary = {
     }
     return `${topic.key}:${runs.map((item) => item.count).join('-')}`;
   }).join(' '),
+  '正文或题目写出概念 id（轮数）': `${all.filter((turn) => turn.idLeaks?.length).length}/${all.length} ${all.flatMap((turn) => turn.idLeaks ?? []).join(',')}`,
   '自称会或已验证后仍停留': rate(all.filter((turn) => turn.stayAfterClaim != null), (turn) => turn.stayAfterClaim),
   '直接教学每轮题数': all.filter((turn) => turn.style === 'direct').map((turn) => turn.questions.length).join(' ') || '无',
   '追问每轮题数': all.filter((turn) => turn.style !== 'direct').map((turn) => turn.questions.length).join(' ') || '无',
