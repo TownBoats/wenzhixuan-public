@@ -4,7 +4,8 @@
 
 ## 上下文入口
 
-- 开始实质性任务时先读 `docs/HANDOFF.md`，核对 Git 状态，再按影响范围读 `docs/knowledge/agent-upgrade.md` 与源码。
+- 开始实质性任务时先读 `docs/HANDOFF.md`（当前快照与下一动作）和 `docs/ROADMAP.md`（总规划、当前阶段任务进度、协作约定），核对 Git 状态，再读当前阶段契约与 `TASKS.md`，按影响范围读 `docs/knowledge/agent-upgrade.md` 与源码。
+- 每个任务验收后更新 `docs/ROADMAP.md` 的任务状态与提交号，并更新 HANDOFF 的下一动作，与任务改动一起提交；新会话据此接续，不依赖聊天记录。
 - `docs/README.md` 提供资料索引；`docs/harness/README.md` 提供协作方法，模板按风险选用。
 - `docs/archive/` 是历史证据，里面的命令、审批要求和旧文件白名单不自动生效。
 - 用户最新明确授权优先于交接里的旧下一步；无需为已授权、可逆的实现反复请求确认。

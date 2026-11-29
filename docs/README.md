@@ -1,11 +1,12 @@
 # 项目知识与开发资料
 
-更新日期：2026-11-25。本目录把“当前状态、开发方法、现行业务知识、历史过程”分开维护。源码基准见 [HANDOFF](HANDOFF.md)；A–G 已验收关闭，归档与方法提取已形成文档交付。
+更新日期：2026-11-29。本目录把“当前状态、开发方法、现行业务知识、历史过程”分开维护。源码基准见 [HANDOFF](HANDOFF.md)；A–G 已验收关闭，归档与方法提取已形成文档交付。
 
 ## 活动入口
 
 | 资料 | 作用 |
 | --- | --- |
+| [总规划与进度](ROADMAP.md) | 唯一的总规划：阶段、19 条需求分期、当前阶段任务进度、搁置项、协作约定；新会话接续流程 |
 | [HANDOFF](HANDOFF.md) | 当前任务、下一动作、未关闭问题与证据入口；每轮按需更新当前快照 |
 | [Harness 方法](harness/README.md) | 从本次开发提炼的 AI 协作流程、职责、状态与证据规则 |
 | [记录模板](harness/TEMPLATES.md) | 任务、ADR、验证、验收、交接和归档的复用格式 |
@@ -20,7 +21,9 @@
 | [全量备份验证](tasks/data-backup-2026-11-14.md) | JSON 备份与导入的证据 |
 | [单条 JSON 导出验证](tasks/single-conversation-export-2026-11-14.md) | 已被 TXT 替代的下载形式，历史证据 |
 | [测试保活与上下文实测验证](tasks/context-usage-2026-11-21.md) | 2026-11-21 回归结果与未验范围 |
+| [教学引擎分期规划（原始）](tasks/teaching-phase1/README.md#7-19-条需求的分期) | 一期定下的 19 条需求分期；现行状态以 [总规划](ROADMAP.md) 为准 |
 | [教学引擎一期契约](tasks/teaching-phase1/README.md)、[任务与判据](tasks/teaching-phase1/TASKS.md) | 一期 T1–T6 已实施、验收并发布 |
+| [教学引擎三期契约](tasks/teaching-phase3/README.md)、[任务与判据](tasks/teaching-phase3/TASKS.md)、[ADR-007](decisions/ADR-007-concept-asides-quiz-review.md) | 概念与复盘，V1–V6；E1–E11 已定，待开工 V1 |
 | [教学引擎二期契约](tasks/teaching-phase2/README.md)、[任务与判据](tasks/teaching-phase2/TASKS.md)、[ADR-006](decisions/ADR-006-teaching-style.md) | D1–D9 已定，U1、U2 已验收，U3、U4 已验收，U1–U5、D9 已验收，U6 已通过（[评估](tasks/teaching-phase2/evaluation-2026-11-27.md)），评估脚本改为模型学生（[记录](tasks/teaching-phase2/student-model-2026-11-29.md)） |
 | [ADR-003](decisions/ADR-003-teaching-state.md)、[ADR-004](decisions/ADR-004-direct-guidance.md) | 教学状态与引用、直接引导；一期部分已实施并验收 |
 | [ADR-005](decisions/ADR-005-retry-supersedes-questions.md)、[清理盘点](tasks/cleanup-2026-11-25.md) | 重试作废旧题；旧源码与注释清理 |

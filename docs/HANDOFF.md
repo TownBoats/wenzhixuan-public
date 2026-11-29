@@ -14,19 +14,13 @@
 
 ## 2. 当前任务与下一动作
 
-- 当前任务：[教学二期](tasks/teaching-phase2/README.md)，[任务与判据](tasks/teaching-phase2/TASKS.md)。D1–D9 均取建议 A，ADR-006 已接受。
-- 已验收并提交：U1 直接教学指令（`5aaae13`）、U2 开关与“继续”（`8dced2b`）、`cn()` 字号修复（`3510c89`）、U3+U4 书脊布局与就地作答（`7564a73`）、U5 窄屏标签（`199ed7c`）、D9 收紧追问与空正文兜底（`3b50931`）。
-- U6 已完成，用户判定通过并提交（`5666784`）：[二期评估](tasks/teaching-phase2/evaluation-2026-11-27.md)。
-- 一期（T1–T6）已全部验收发布，见 [一期契约](tasks/teaching-phase1/README.md) 与 [一期评估](tasks/teaching-phase1/evaluation-2026-11-25.md)。
-- 工作区另有用户本地改动 `BrandLogo.jsx`、`DesignPreview.jsx`，不属于二期提交范围。
+- 总规划与任务进度看 [ROADMAP](ROADMAP.md)；本页只记当前快照。新会话按 ROADMAP §1 的流程接续。
+- 当前任务：[教学三期契约](tasks/teaching-phase3/README.md)，主题“概念与复盘”，拆为 V1–V6（概念展开与针对讲解合为“概念浮窗”）。E1–E11 已于 2026-11-29 决定（E5 按提议）；[任务与判据](tasks/teaching-phase3/TASKS.md) 与 [ADR-007](decisions/ADR-007-concept-asides-quiz-review.md)（提议）已写。规划文档已提交，尚未写代码。
+- 二期已全部完成并提交（U1–U6、D9，`5aaae13`…`5666784`），见 [二期契约](tasks/teaching-phase2/README.md)、[二期评估](tasks/teaching-phase2/evaluation-2026-11-27.md)。评估遗留：第 2 项“继续”推进（`c05a79d`）、第 3 项改为模型学生评估（`9defb08`，[记录](tasks/teaching-phase2/student-model-2026-11-29.md)）、第 4 项概念 id 不进正文（`2dbf98d`）均已验收；第 1 项无正文轮次用户决定暂不处理。
+- 一期（T1–T6）已全部验收发布，见 [一期契约](tasks/teaching-phase1/README.md)，分期规划在其 §7。
+- 工作区另有用户本地改动 `BrandLogo.jsx`、`DesignPreview.jsx`，不属于任何任务提交范围。
 
-- 评估遗留第 2 项已验收并提交（`c05a79d`，2026-11-28），篇幅上限暂不再处理：“继续”附下一个没讲过的概念，直接教学指令加推进规则与篇幅上限；内容与当前概念不一致 2→0，篇幅只小幅下降（[记录](tasks/teaching-phase2/evaluation-2026-11-27.md)第 3 节末）。
-
-- 评估遗留第 3 项已验收并提交（`9defb08`，2026-11-29）：评估脚本改为模型扮演学生（默认，`PROBE_STUDENT=script` 保留旧动作）；重跑后每个概念停 1–3 轮，“偏慢”主要是脚本学生答非所问所致（[记录](tasks/teaching-phase2/student-model-2026-11-29.md)）。
-
-- 评估遗留第 4 项已验收并提交（`2dbf98d`，2026-11-29）：共用指令禁止把概念 id 写进正文和题目；模型学生重跑 45 轮未再出现（[记录](tasks/teaching-phase2/evaluation-2026-11-27.md)第 4 节末）。第 1 项（无正文轮次）用户决定本轮不处理。
-
-下一动作：等待用户指定新任务（第 1 项无正文轮次暂不处理）。推送、合并与发布只按用户明确要求。
+下一动作：开工 V1（旁路调用服务 + 概念浮窗），真实端点探针前向用户要凭据。推送、合并与发布只按用户明确要求。
 
 ## 3. 验证证据
 
@@ -72,6 +66,7 @@ B-04 的 MutationObserver 错误：`src` 中无此调用，来源仍未定位；
 - [文档导航](README.md)、[Harness 方法](harness/README.md)
 - [现行业务与架构](knowledge/agent-upgrade.md)、[阶段总结](knowledge/agent-upgrade-summary.md)
 - [ADR-002：完整文件备份](decisions/ADR-002-data-backup.md)
+- [ADR-007：旁注、小测与复盘](decisions/ADR-007-concept-asides-quiz-review.md)（提议）
 - [ADR-003：教学状态与引用](decisions/ADR-003-teaching-state.md)、[ADR-004：直接引导](decisions/ADR-004-direct-guidance.md)（提议）、[ADR-005：重试作废旧题](decisions/ADR-005-retry-supersedes-questions.md)、[ADR-006：教学方式字段](decisions/ADR-006-teaching-style.md)
 - [改动点整理（2026-11-24）](tasks/improvement-points-2026-11-24.md)
 - [测试保活与上下文实测验证](tasks/context-usage-2026-11-21.md)
