@@ -73,12 +73,12 @@ function quizSignature(quizzes) {
 }
 
 /**
- * 保存签名：会话 id + 教学方式 + 轮数 + 最后一轮的结构签名 + 旁注签名 + 小测签名。
+ * 保存签名：会话 id + 教学方式 + 轮数 + 最后一轮的结构签名 + 旁注签名 + 小测签名 + 复盘时间。
  *
  * 主线的四个保存点（发送 / 工具完成 / 作答提交 / 运行结束）都作用在最后一轮；
  * 旁注可以写在旧轮上，小测挂在会话上，单独计入。
  */
-export function buildSaveSignature(conversationId, turns, teachingStyle, quizzes) {
+export function buildSaveSignature(conversationId, turns, teachingStyle, quizzes, review) {
   const list = Array.isArray(turns) ? turns : [];
   return [
     conversationId ?? '',
@@ -87,6 +87,7 @@ export function buildSaveSignature(conversationId, turns, teachingStyle, quizzes
     lastTurnSignature(list[list.length - 1]),
     asideSignature(list),
     quizSignature(quizzes),
+    review?.createdAt ?? '',
   ].join('§');
 }
 
@@ -148,7 +149,7 @@ export default function useConversationHistory({ session, storage } = {}) {
           if (!cancelled) setLoadFailure(true);
         } else {
           // 用恢复内容的签名占位：刚打开时内容没变，不该立刻回写一遍
-          lastSignatureRef.current = buildSaveSignature(record.id, record.turns, record.teachingStyle, record.quizzes);
+          lastSignatureRef.current = buildSaveSignature(record.id, record.turns, record.teachingStyle, record.quizzes, record.review);
           sessionRef.current?.openConversation?.(record);
         }
       }
@@ -165,31 +166,32 @@ export default function useConversationHistory({ session, storage } = {}) {
   const teachingStyle = session?.teachingStyle ?? null;
   const turns = session?.turns;
   const quizzes = session?.quizzes;
+  const review = session?.review;
 
   useEffect(() => {
     // 恢复完成前不落盘：否则可能把空会话或半截状态写进历史
     if (!ready || !conversationId) return;
     if (!Array.isArray(turns) || turns.length === 0) return;
 
-    const signature = buildSaveSignature(conversationId, turns, teachingStyle, quizzes);
+    const signature = buildSaveSignature(conversationId, turns, teachingStyle, quizzes, review);
     if (signature === lastSignatureRef.current) return;
     const loaded = store.loadById(conversationId);
-    const result = store.saveConversation({ id: conversationId, mode, teachingStyle, turns, quizzes,
+    const result = store.saveConversation({ id: conversationId, mode, teachingStyle, turns, quizzes, review,
       title: loaded.ok ? loaded.record.title : '' });
     if (result.ok) lastSignatureRef.current = signature;
     setSaveFailure(result.ok ? null : (result.reason ?? 'unknown'));
-  }, [ready, store, conversationId, mode, teachingStyle, turns, quizzes]);
+  }, [ready, store, conversationId, mode, teachingStyle, turns, quizzes, review]);
 
   // Export/import must checkpoint the latest completed UI state, including retrying a failed save.
   const checkpoint = useCallback(() => {
     const current = sessionRef.current;
     if (!ready || current?.isRunning) return { ok: false, reason: 'busy' };
     if (!current?.turns?.length) return { ok: true };
-    const signature = buildSaveSignature(current.conversationId, current.turns, current.teachingStyle, current.quizzes);
+    const signature = buildSaveSignature(current.conversationId, current.turns, current.teachingStyle, current.quizzes, current.review);
     if (signature === lastSignatureRef.current) return { ok: true };
     const loaded = store.loadById(current.conversationId);
     const result = store.saveConversation({ id: current.conversationId, mode: current.mode,
-      teachingStyle: current.teachingStyle, turns: current.turns, quizzes: current.quizzes,
+      teachingStyle: current.teachingStyle, turns: current.turns, quizzes: current.quizzes, review: current.review,
       title: loaded.ok ? loaded.record.title : '' });
     if (result.ok) lastSignatureRef.current = signature;
     setSaveFailure(result.ok ? null : result.reason);
@@ -240,7 +242,7 @@ export default function useConversationHistory({ session, storage } = {}) {
       return false;
     }
 
-    lastSignatureRef.current = buildSaveSignature(record.id, record.turns, record.teachingStyle, record.quizzes);
+    lastSignatureRef.current = buildSaveSignature(record.id, record.turns, record.teachingStyle, record.quizzes, record.review);
     sessionRef.current?.openConversation?.(record);
     setSaveFailure(null);
     setActionFailure(null);

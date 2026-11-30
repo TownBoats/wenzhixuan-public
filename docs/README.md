@@ -23,7 +23,7 @@
 | [测试保活与上下文实测验证](tasks/context-usage-2026-11-21.md) | 2026-11-21 回归结果与未验范围 |
 | [教学引擎分期规划（原始）](tasks/teaching-phase1/README.md#7-19-条需求的分期) | 一期定下的 19 条需求分期；现行状态以 [总规划](ROADMAP.md) 为准 |
 | [教学引擎一期契约](tasks/teaching-phase1/README.md)、[任务与判据](tasks/teaching-phase1/TASKS.md) | 一期 T1–T6 已实施、验收并发布 |
-| [教学引擎三期契约](tasks/teaching-phase3/README.md)、[任务与判据](tasks/teaching-phase3/TASKS.md)、[ADR-007](decisions/ADR-007-concept-asides-quiz-review.md) | 概念与复盘，V1–V6；E1–E11 已定，V1 已验收（[记录](tasks/teaching-phase3/v1-2026-11-29.md)），V2 已验收（[记录](tasks/teaching-phase3/v2-2026-11-30.md)） |
+| [教学引擎三期契约](tasks/teaching-phase3/README.md)、[任务与判据](tasks/teaching-phase3/TASKS.md)、[ADR-007](decisions/ADR-007-concept-asides-quiz-review.md) | 概念与复盘，V1–V6；E1–E11 已定，V1 已验收（[记录](tasks/teaching-phase3/v1-2026-11-29.md)），V2 已验收（[记录](tasks/teaching-phase3/v2-2026-11-30.md)），V3 已验收（[记录](tasks/teaching-phase3/v3-2026-11-30.md)） |
 | [教学引擎二期契约](tasks/teaching-phase2/README.md)、[任务与判据](tasks/teaching-phase2/TASKS.md)、[ADR-006](decisions/ADR-006-teaching-style.md) | D1–D9 已定，U1、U2 已验收，U3、U4 已验收，U1–U5、D9 已验收，U6 已通过（[评估](tasks/teaching-phase2/evaluation-2026-11-27.md)），评估脚本改为模型学生（[记录](tasks/teaching-phase2/student-model-2026-11-29.md)） |
 | [ADR-003](decisions/ADR-003-teaching-state.md)、[ADR-004](decisions/ADR-004-direct-guidance.md) | 教学状态与引用、直接引导；一期部分已实施并验收 |
 | [ADR-005](decisions/ADR-005-retry-supersedes-questions.md)、[清理盘点](tasks/cleanup-2026-11-25.md) | 重试作废旧题；旧源码与注释清理 |

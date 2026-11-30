@@ -8,6 +8,7 @@
  */
 
 import { QUIZ_KEEP } from '../agent/quiz.js';
+import { restoreReview } from '../agent/review.js';
 import { restoreAside, restoreQuiz, teachingStyleField } from './conversationState.js';
 import { sanitizeRefs } from '../agent/references.js';
 import { sanitizeTokenUsage } from './tokenUsage.js';
@@ -362,7 +363,14 @@ export function sanitizeConversation(record) {
     ...teachingStyleField(record.teachingStyle),
     turns: Array.isArray(record.turns) ? record.turns.map(sanitizeTurn).filter(Boolean) : [],
     ...sanitizeQuizzes(record.quizzes),
+    ...sanitizeReview(record.review),
   };
+}
+
+/** 复盘：只留最新一份，结构逐项校验；没有时不带字段。 */
+function sanitizeReview(value) {
+  const review = restoreReview(value);
+  return review ? { review } : {};
 }
 
 /** 小测：逐个恢复（题目校验、结果按作答重算），最多保留最近 5 次；没有时不带字段。 */

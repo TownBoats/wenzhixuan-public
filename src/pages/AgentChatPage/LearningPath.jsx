@@ -55,7 +55,7 @@ function LearningPath({
   onRequestChange,
   canContinue,
   onContinue,
-  quizEntry,
+  entries,
 }) {
   const { t } = useTranslation();
   const { askConcept } = useContext(ReferenceContext);
@@ -243,7 +243,7 @@ function LearningPath({
         {plan.concepts.some((item) => item.status === 'claimed') && (
           <p className="mb-5 text-caption text-ink-500">{t('AgentChat.plan.claimedHint')}</p>
         )}
-        {quizEntry && <div className="mb-5">{quizEntry}</div>}
+        {entries && <div className="mb-5 space-y-2">{entries}</div>}
         <div onFocus={onFormFocus}>
           <PlanAdjustForm running={running} onRequestChange={onRequestChange} />
         </div>
@@ -267,8 +267,8 @@ LearningPath.propTypes = {
   onRequestChange: PropTypes.func.isRequired,
   canContinue: PropTypes.bool.isRequired,
   onContinue: PropTypes.func.isRequired,
-  /** 小测入口（页面渲染好的元素）；没有时不显示 */
-  quizEntry: PropTypes.node,
+  /** 小测、复盘入口（页面渲染好的元素）；没有时不显示 */
+  entries: PropTypes.node,
 };
 
 export default LearningPath;

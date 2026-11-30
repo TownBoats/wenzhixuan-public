@@ -5,6 +5,7 @@ import { Icon, cn } from '@/components/ui';
 import { ReferenceContext } from '../../components/References/referenceContext';
 import PlanDetails from './PlanDetails';
 import QuizEntry from './QuizEntry';
+import ReviewEntry from './ReviewEntry';
 
 /**
  * PlanBar：页头下的学习计划常驻行，点击展开浮层查看全部概念并提出调整。
@@ -12,7 +13,7 @@ import QuizEntry from './QuizEntry';
  * 没有计划时不显示；浮层覆盖正文，不推动布局。只展示投影并调用页面回调。
  */
 
-function PlanBar({ plan, running, onRequestChange, quiz }) {
+function PlanBar({ plan, running, onRequestChange, quiz, review }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const { askConcept } = useContext(ReferenceContext);
@@ -95,17 +96,34 @@ function PlanBar({ plan, running, onRequestChange, quiz }) {
                   }
                 : undefined
             }
-            quizEntry={
-              quiz ? (
-                <QuizEntry
-                  available={quiz.available}
-                  generating={quiz.generating}
-                  latest={quiz.latest}
-                  onOpen={() => {
-                    setOpen(false);
-                    quiz.onOpen(toggleRef.current);
-                  }}
-                />
+            entries={
+              quiz || review ? (
+                <>
+                  {quiz && (
+                    <QuizEntry
+                      available={quiz.available}
+                      generating={quiz.generating}
+                      latest={quiz.latest}
+                      onOpen={() => {
+                        setOpen(false);
+                        quiz.onOpen(toggleRef.current);
+                      }}
+                    />
+                  )}
+                  {review && (
+                    <ReviewEntry
+                      available={review.available}
+                      allTaught={review.allTaught}
+                      generating={review.generating}
+                      review={review.review}
+                      stale={review.stale}
+                      onOpen={() => {
+                        setOpen(false);
+                        review.onOpen(toggleRef.current);
+                      }}
+                    />
+                  )}
+                </>
               ) : null
             }
           />
@@ -124,6 +142,15 @@ PlanBar.propTypes = {
     available: PropTypes.bool.isRequired,
     generating: PropTypes.bool.isRequired,
     latest: PropTypes.object,
+    onOpen: PropTypes.func.isRequired,
+  }),
+  /** 复盘入口：`{ available, allTaught, generating, review, stale, onOpen(opener) }` */
+  review: PropTypes.shape({
+    available: PropTypes.bool.isRequired,
+    allTaught: PropTypes.bool.isRequired,
+    generating: PropTypes.bool.isRequired,
+    review: PropTypes.object,
+    stale: PropTypes.bool.isRequired,
     onOpen: PropTypes.func.isRequired,
   }),
 };

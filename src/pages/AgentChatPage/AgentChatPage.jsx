@@ -2,7 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { flushSync } from 'react-dom';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
-import MODES, { ASIDE_PROMPT, QUIZ_PROMPT } from '../../agent/modePrompts';
+import MODES, { ASIDE_PROMPT, QUIZ_PROMPT, REVIEW_PROMPT } from '../../agent/modePrompts';
 import { STYLE_DIRECT, getModeForStyle } from '../../agent/modes.js';
 import useChatSession from '../../hooks/useChatSession';
 import useMediaQuery from '../../hooks/useMediaQuery';
@@ -26,6 +26,8 @@ import AsideChips from './AsideChips';
 import AsidePanel from './AsidePanel';
 import QuizEntry from './QuizEntry';
 import QuizPanel from './QuizPanel';
+import ReviewEntry from './ReviewEntry';
+import ReviewPanel from './ReviewPanel';
 import SelectionAsk from './SelectionAsk';
 import PlanBar from './PlanBar';
 import TeachingStyleBar from './TeachingStyleBar';
@@ -306,6 +308,7 @@ function AgentChatPage() {
     optionSystemPrompt,
     asidePrompt: ASIDE_PROMPT,
     quizPrompt: QUIZ_PROMPT,
+    reviewPrompt: REVIEW_PROMPT,
     onDebug: debugLog.enabled ? debugLog.push : undefined,
   });
   // 浮窗命令在引用上下文里，用镜像读最新会话，避免每个流式片段都换掉上下文
@@ -541,6 +544,41 @@ function AgentChatPage() {
     onOpen: openQuiz,
   };
 
+  // ── 复盘：入口同小测；V3 用只读面板呈现，V4 换成复盘视图 ──
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const reviewOpenerRef = useRef(null);
+  useEffect(() => setReviewOpen(false), [session.conversationId]);
+  const reviewGenerating = session.reviewStatus.status === 'generating';
+  const allTaught = Boolean(session.learningPlan?.concepts.length) && session.taughtConcepts.length === session.learningPlan.concepts.length;
+  const reviewStale = Boolean(session.review) && session.review.afterTurnId !== (session.turns.at(-1)?.id ?? null);
+  const openReview = useCallback((opener) => {
+    if (!configReady) {
+      setConfigOpen(true);
+      return;
+    }
+    reviewOpenerRef.current = opener ?? null;
+    setReviewOpen(true);
+    const current = sessionRef.current;
+    // 第一次打开直接生成；已有复盘时先给他看，需要时再点“重新生成”
+    if (!current.review && current.reviewStatus.status === 'idle') current.createReview();
+  }, [configReady]);
+  const closeReview = useCallback(() => {
+    setReviewOpen(false);
+    const opener = reviewOpenerRef.current;
+    reviewOpenerRef.current = null;
+    requestAnimationFrame(() => {
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    });
+  }, []);
+  const reviewEntryProps = {
+    available: quizAvailable && configReady,
+    allTaught,
+    generating: reviewGenerating,
+    review: session.review,
+    stale: reviewStale,
+    onOpen: openReview,
+  };
+
   const referenceValue = useMemo(
     () => ({ references, jump: jumpAnywhere, askConcept, concepts: conceptNames }),
     [references, jumpAnywhere, askConcept, conceptNames],
@@ -691,6 +729,7 @@ function AgentChatPage() {
             running={session.isRunning}
             onRequestChange={handlePlanRequest}
             quiz={quizEntryProps}
+            review={reviewEntryProps}
           />
         )}
         {showTabs && (
@@ -954,13 +993,23 @@ function AgentChatPage() {
           onRequestChange={handlePlanRequest}
           canContinue={session.canContinue && configReady}
           onContinue={handleContinue}
-          quizEntry={
-            <QuizEntry
-              available={quizEntryProps.available}
-              generating={quizGenerating}
-              latest={latestQuiz}
-              onOpen={(event) => openQuiz(event.currentTarget)}
-            />
+          entries={
+            <>
+              <QuizEntry
+                available={quizEntryProps.available}
+                generating={quizGenerating}
+                latest={latestQuiz}
+                onOpen={(event) => openQuiz(event.currentTarget)}
+              />
+              <ReviewEntry
+                available={reviewEntryProps.available}
+                allTaught={allTaught}
+                generating={reviewGenerating}
+                review={session.review}
+                stale={reviewStale}
+                onOpen={(event) => openReview(event.currentTarget)}
+              />
+            </>
           }
           latestTurn={latestTurn}
           pickedTurn={pickedTurn}
@@ -1104,6 +1153,21 @@ function AgentChatPage() {
           }}
           onAsk={askQuizQuestion}
           onClose={() => closeQuiz()}
+        />
+      )}
+
+      {reviewOpen && (
+        <ReviewPanel
+          review={session.review}
+          status={session.reviewStatus}
+          names={conceptNames}
+          plan={session.learningPlan}
+          figures={session.references}
+          stale={reviewStale}
+          ready={configReady}
+          onStart={() => session.createReview()}
+          onCancel={session.cancelReview}
+          onClose={closeReview}
         />
       )}
 

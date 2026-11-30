@@ -11,6 +11,7 @@
 import { PLAN_TOOL_NAME, planFromMessages, planFromToolOutput } from '../agent/learningPlan.js';
 import { STYLE_DIRECT } from '../agent/modes.js';
 import { applyQuizResults, gradeQuiz, QUIZ_KEEP, quizConclusion, quizEvidenceText, restoreQuizQuestions } from '../agent/quiz.js';
+import { restoreReview } from '../agent/review.js';
 import { buildAsideMaterial, buildAsideMessages } from '../agent/services/conceptAside.js';
 import { figureFromToolOutput, sanitizeRefs } from '../agent/references.js';
 import { sanitizeTokenUsage } from './tokenUsage.js';
@@ -1160,6 +1161,15 @@ function reduceAction(state, action) {
     case 'QUIZ_FOLLOWUP':
       return quizFollowup(state, action);
 
+    // ── 复盘：挂在会话上，只留最新一份；不改计划、不进模型上下文 ──
+    case 'REVIEW_CREATED': {
+      // afterTurnId：开始生成时的最新一轮（材料截止处），之后又学了新内容时界面可提示重新生成
+      const known = state.turns.some((turn) => turn.id === action.afterTurnId);
+      const afterTurnId = known ? action.afterTurnId : (currentTurn(state)?.id ?? null);
+      const review = restoreReview({ ...action.review, createdAt: action.createdAt, afterTurnId });
+      return review ? { ...state, review } : state;
+    }
+
     /** 切换教学方式：任何时候可用，只影响之后新建的轮次。 */
     case 'CHANGE_TEACHING_STYLE': {
       const next = teachingStyleField(action.teachingStyle);
@@ -1219,8 +1229,10 @@ function reduceAction(state, action) {
     case 'OPEN_CONVERSATION': {
       const turns = Array.isArray(action.turns) ? action.turns : [];
       const quizzes = (Array.isArray(action.quizzes) ? action.quizzes : []).map(restoreQuiz).filter(Boolean).slice(-QUIZ_KEEP);
+      const review = restoreReview(action.review);
       return {
         ...(quizzes.length > 0 ? { quizzes } : {}),
+        ...(review ? { review } : {}),
         conversationId: action.conversationId ?? null,
         mode: action.mode ?? null,
         ...teachingStyleField(action.teachingStyle),
@@ -1504,6 +1516,98 @@ function overlayQuizzes(plan, planIndex, turns, quizzes) {
     .filter((quiz) => (position.get(quiz.afterTurnId) ?? -1) >= planIndex)
     .sort((a, b) => a.submittedAt - b.submittedAt)
     .reduce((current, quiz) => applyQuizResults(current, quiz.results), plan);
+}
+
+/**
+ * 复盘材料的来源：计划、讲过的概念（状态、前置名、小测成绩、讲解、相关的图）、编号后的学生作答。
+ *
+ * 概念归属按「当时的当前概念」：学生消息算到这一轮开始前的当前概念，题目与图算到这一轮更新后的。
+ * 只看已完成或等待作答的轮次；作废的题不算。没有计划或没讲过的概念时返回 null。
+ *
+ * @returns {{ plan: Object, concepts: Object[], answers: Object[], figureIds: Set<string> } | null}
+ */
+export function buildReviewSource(turns, quizzes) {
+  const list = Array.isArray(turns) ? turns : [];
+  const plan = projectLearningPlan(list, quizzes);
+  const taught = new Set(projectTaughtConcepts(list));
+  if (!plan || taught.size === 0) return null;
+  const names = new Map(plan.concepts.map((concept) => [concept.id, concept.name]));
+  const references = projectReferences(list);
+
+  const figures = new Map();
+  const answers = [];
+  let current = '';
+  for (const turn of list) {
+    if (!CONTEXT_ELIGIBLE_STATUSES.has(turn?.status)) continue;
+    const message = turn.userMessage;
+    const own =
+      message?.source === 'input'
+        ? message.text
+        : message?.source === 'plan_request' || message?.source === 'aside_request'
+          ? message.requestText
+          : '';
+    if (stripGate(own).trim()) answers.push({ kind: 'input', conceptId: current, text: stripGate(own).trim(), source: { turnId: turn.id } });
+
+    const turnPlan = planOfTurn(turn);
+    if (turnPlan?.currentConceptId) current = turnPlan.currentConceptId;
+
+    for (const part of Array.isArray(turn.parts) ? turn.parts : []) {
+      const figure = part?.type === 'tool' ? figureFromToolOutput(part.toolName, part.output) : null;
+      if (!figure || !current || !references.has(figure.refId)) continue;
+      const entry = figures.get(current) ?? [];
+      if (!entry.some((item) => item.refId === figure.refId)) entry.push(figure);
+      figures.set(current, entry);
+    }
+
+    for (const question of Array.isArray(turn.questions) ? turn.questions : []) {
+      if (isSuperseded(question) || question.state === QUESTION_STATE.PENDING) continue;
+      const kind =
+        question.state === QUESTION_STATE.ANSWERED
+          ? question.selectedLevel ? 'picked' : 'written'
+          : question.resolution === RESOLUTION_EXPLAIN
+            ? 'explain'
+            : question.resolution === RESOLUTION_DEFERRED
+              ? 'deferred'
+              : 'skipped';
+      answers.push({
+        kind,
+        conceptId: current,
+        question: stripGate(question.text).trim(),
+        text: question.state === QUESTION_STATE.ANSWERED ? stripGate(question.answer).trim() : '',
+        source: { turnId: turn.id, questionId: question.id },
+      });
+    }
+  }
+
+  const scores = new Map();
+  for (const quiz of quizzesOf({ quizzes }).filter(isSubmitted)) {
+    for (const item of quiz.results) {
+      const entry = scores.get(item.conceptId) ?? { correct: 0, total: 0 };
+      scores.set(item.conceptId, { correct: entry.correct + item.correct, total: entry.total + item.total });
+    }
+  }
+
+  const concepts = plan.concepts
+    .filter((concept) => taught.has(concept.id))
+    .map((concept) => {
+      const anchor = references.get(`concept:${concept.id}`)?.anchor;
+      const turn = anchor ? list.find((item) => turnAnchor(item.id) === anchor) : null;
+      return {
+        id: concept.id,
+        name: concept.name,
+        status: concept.status,
+        requires: concept.requires.map((id) => names.get(id) ?? id),
+        lecture: turn ? turnLectureText(turn) : '',
+        figures: figures.get(concept.id) ?? [],
+        ...(scores.has(concept.id) ? { quiz: scores.get(concept.id) } : {}),
+      };
+    });
+  return {
+    plan,
+    concepts,
+    answers: answers.map((answer, index) => ({ number: index + 1, ...answer })),
+    figureIds: new Set([...references.values()].filter((item) => item.kind === 'figure').map((item) => item.ref)),
+  };
 }
 
 /**

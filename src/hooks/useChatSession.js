@@ -12,12 +12,14 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { MODE_SOCRATIC, getModeForStyle } from '../agent/modes.js';
 import { runTeachingAgent } from '../agent/runTeachingAgent.js';
 import { buildQuizMaterial, generateQuiz } from '../agent/services/generateQuiz.js';
+import { generateReview } from '../agent/services/generateReview.js';
 import { streamAside, SIDE_CANCELLED, SIDE_OK, SIDE_TIMEOUT } from '../agent/services/sideCall.js';
 import {
   ASIDE_STATUS,
   buildAsideRequest,
   buildModelContext,
   buildQuizSource,
+  buildReviewSource,
   collectStudentTexts,
   projectQuizEvidence,
   turnUserContent,
@@ -93,6 +95,8 @@ function asideReason(status) {
  * @param {Function} [params.asideRunner]      旁路调用入口（默认 `streamAside`；测试可注入）
  * @param {string} [params.quizPrompt]         小测出题指令（页面从 `modePrompts` 传入）
  * @param {Function} [params.quizRunner]       出题入口（默认 `generateQuiz`；测试可注入）
+ * @param {string} [params.reviewPrompt]       复盘写作指令（页面从 `modePrompts` 传入）
+ * @param {Function} [params.reviewRunner]     复盘生成入口（默认 `generateReview`；测试可注入）
  */
 export function useChatSession({
   modes,
@@ -107,6 +111,8 @@ export function useChatSession({
   asideRunner = streamAside,
   quizPrompt = '',
   quizRunner = generateQuiz,
+  reviewPrompt = '',
+  reviewRunner = generateReview,
 } = {}) {
   const [state, dispatch] = useReducer(reduceSession, undefined, () =>
     createInitialState({ conversationId, mode }),
@@ -143,6 +149,15 @@ export function useChatSession({
     quizControllerRef.current?.abort();
     quizControllerRef.current = null;
     setQuizStatus({ status: 'idle' });
+  }, []);
+
+  /** 复盘生成：同出题，状态只在内存里，生成好的才进会话。 */
+  const reviewControllerRef = useRef(null);
+  const [reviewStatus, setReviewStatus] = useState({ status: 'idle' });
+  const abortReview = useCallback(() => {
+    reviewControllerRef.current?.abort();
+    reviewControllerRef.current = null;
+    setReviewStatus({ status: 'idle' });
   }, []);
 
   const modesRef = useRef(modes);
@@ -553,6 +568,42 @@ export function useChatSession({
     [apply, startRun],
   );
 
+  // ── 复盘 ──
+
+  /**
+   * 生成复盘（替换旧的一份）。生成中再点是空操作；换会话时中止，结果丢弃。
+   * @returns {Promise<boolean>} 是否生成并保存了新的复盘
+   */
+  const createReview = useCallback(async () => {
+    if (reviewControllerRef.current) return false;
+    const current = stateRef.current;
+    const source = buildReviewSource(current.turns, current.quizzes);
+    if (!source) return false;
+    const afterTurnId = current.turns.at(-1)?.id ?? null;
+
+    const controller = new AbortController();
+    reviewControllerRef.current = controller;
+    setReviewStatus({ status: 'generating' });
+    let result;
+    try {
+      result = await reviewRunner({ config, system: reviewPrompt, source, abortSignal: controller.signal });
+    } catch {
+      result = { status: 'failed' };
+    }
+    if (reviewControllerRef.current !== controller) return false;
+    reviewControllerRef.current = null;
+    if (result?.status !== SIDE_OK) {
+      setReviewStatus(result?.status === SIDE_CANCELLED ? { status: 'idle' } : { status: 'failed', reason: result?.status ?? 'failed' });
+      return false;
+    }
+    const next = apply({ type: 'REVIEW_CREATED', review: result.review, createdAt: Date.now(), afterTurnId });
+    setReviewStatus({ status: 'idle' });
+    return Boolean(next);
+  }, [apply, config, reviewPrompt, reviewRunner]);
+
+  /** 停止生成复盘。 */
+  const cancelReview = useCallback(() => abortReview(), [abortReview]);
+
   /** 打开既有会话（来自存储读取结果）。先中止当前运行，再整体替换。 */
   const openConversation = useCallback(
     (record) => {
@@ -563,6 +614,7 @@ export function useChatSession({
       }
       abortAsides();
       abortQuiz();
+      abortReview();
       apply({
         type: 'OPEN_CONVERSATION',
         conversationId: record?.conversationId ?? record?.id ?? null,
@@ -570,9 +622,10 @@ export function useChatSession({
         teachingStyle: record?.teachingStyle,
         turns: record?.turns ?? [],
         quizzes: record?.quizzes ?? [],
+        review: record?.review ?? null,
       });
     },
-    [abortAsides, abortQuiz, apply],
+    [abortAsides, abortQuiz, abortReview, apply],
   );
 
   /** 新会话：换 `conversationId` 并清空 turns（同样是整体替换，不逐个删）。 */
@@ -584,13 +637,14 @@ export function useChatSession({
     }
     abortAsides();
     abortQuiz();
+    abortReview();
     apply({
       type: 'OPEN_CONVERSATION',
       conversationId: createId(),
       mode: stateRef.current.mode,
       turns: [],
     });
-  }, [abortAsides, abortQuiz, apply]);
+  }, [abortAsides, abortQuiz, abortReview, apply]);
 
   // 卸载时中止在跑的那一次，避免运行层继续往已卸载的会话推事件
   useEffect(
@@ -599,6 +653,7 @@ export function useChatSession({
       controllerRef.current = null;
       abortAsides();
       quizControllerRef.current?.abort();
+      reviewControllerRef.current?.abort();
     },
     [abortAsides],
   );
@@ -623,6 +678,8 @@ export function useChatSession({
     taughtConcepts,
     quizzes,
     quizStatus,
+    review: state.review ?? null,
+    reviewStatus,
     references,
     pendingQuestions: view.pendingQuestions,
     isRunning: view.isRunning,
@@ -653,6 +710,8 @@ export function useChatSession({
     cancelQuiz,
     submitQuiz,
     quizFollowup,
+    createReview,
+    cancelReview,
   };
 }
 

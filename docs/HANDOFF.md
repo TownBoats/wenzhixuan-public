@@ -1,6 +1,6 @@
 # 当前交接
 
-更新时间：2026-11-30。分支 `dev`；`1fae9f7`（教学一期）已推送 dev 与 main。二期提交 `5aaae13`…`2dbf98d`、三期规划 `0a460d1`、V1 `2b72a4a` 与 V2 `754f873` 只在本地 dev，未推送。
+更新时间：2026-11-30。分支 `dev`；`1fae9f7`（教学一期）已推送 dev 与 main。二期提交 `5aaae13`…`2dbf98d`、三期规划 `0a460d1`、V1 `2b72a4a`、V2 `754f873` 与 V3 提交只在本地 dev，未推送。
 推送状态与哈希以 Git 为准。
 
 ## 1. 当前状态
@@ -10,6 +10,7 @@
 - 教学方式存为会话与轮次的可选字段 `teachingStyle`（ADR-006），不新增存储键、不升 schemaVersion；旧代码读新会话按追问续聊。
 - 历史可导出 TXT，设置可做完整 JSON 备份与合并导入；上下文占用为输入框内圆环。
 - 概念浮窗（三期 V1，已验收）：概念链接、路径节点、计划行、选中文字四个入口打开同一浮窗，旁路调用流式讲解，存为该轮旁注，不进主上下文；可“加进主线”。
+- 复盘（三期 V3，已验收）：入口与小测并列，按概念生成结论、步骤、相关图、误解转述（只存来源）与待检验点，只留最新一份；V3 为只读面板，视图在 V4。
 - 小测（三期 V2，已验收）：学习路径展开区 / 窄屏计划浮层出题（出题 + 独立核对），模态面板作答、本地判分；结果按 E5 叠加到计划并作为计划工具起点，结论句附在下一条消息；答错题可交给导师或在浮窗里问。
 - 学习链路已于 2026-11-03 撤销，只兼容备份残留数据。
 - 细节与边界见 [现行业务与架构](knowledge/agent-upgrade.md)。
@@ -17,14 +18,16 @@
 ## 2. 当前任务与下一动作
 
 - 总规划与任务进度看 [ROADMAP](ROADMAP.md)；本页只记当前快照。新会话按 ROADMAP §1 的流程接续。
-- 当前任务：[教学三期契约](tasks/teaching-phase3/README.md)，主题“概念与复盘”，拆为 V1–V6（概念展开与针对讲解合为“概念浮窗”）。E1–E11 已于 2026-11-29 决定（E5 按提议）；[任务与判据](tasks/teaching-phase3/TASKS.md) 与 [ADR-007](decisions/ADR-007-concept-asides-quiz-review.md)（提议）已写，规划已提交（`0a460d1`）。V1 已实现，自动、浏览器与真实端点探针均已跑，见 [V1 记录](tasks/teaching-phase3/v1-2026-11-29.md)；试用发现正文几乎没有概念链接，11-30 改主线指令（每轮首次提到计划概念即链）并复跑：教学评估有正文轮 17/27 带链接、计划外 0，其他指标与二期同水平。用户 2026-11-30 验收通过，已提交 `2b72a4a`。V2 小测已实现，自动、浏览器与真实端点探针均已跑，见 [V2 记录](tasks/teaching-phase3/v2-2026-11-30.md)；首轮探针发现标错答案，已改为出题先写解题过程 + 独立核对；用户 2026-11-30 验收通过，已提交 `754f873`。
+- 当前任务：[教学三期契约](tasks/teaching-phase3/README.md)，主题“概念与复盘”，拆为 V1–V6（概念展开与针对讲解合为“概念浮窗”）。E1–E11 已于 2026-11-29 决定（E5 按提议）；[任务与判据](tasks/teaching-phase3/TASKS.md) 与 [ADR-007](decisions/ADR-007-concept-asides-quiz-review.md)（提议）已写，规划已提交（`0a460d1`）。V1 已实现，自动、浏览器与真实端点探针均已跑，见 [V1 记录](tasks/teaching-phase3/v1-2026-11-29.md)；试用发现正文几乎没有概念链接，11-30 改主线指令（每轮首次提到计划概念即链）并复跑：教学评估有正文轮 17/27 带链接、计划外 0，其他指标与二期同水平。用户 2026-11-30 验收通过，已提交 `2b72a4a`。V2 小测已实现，自动、浏览器与真实端点探针均已跑，见 [V2 记录](tasks/teaching-phase3/v2-2026-11-30.md)；首轮探针发现标错答案，已改为出题先写解题过程 + 独立核对；用户 2026-11-30 验收通过，已提交 `754f873`。V3 复盘生成与保存已实现，自动、浏览器与真实端点探针均已跑，见 [V3 记录](tasks/teaching-phase3/v3-2026-11-30.md)；用户 2026-11-30 验收通过，已提交（提交号见 ROADMAP §4）。
 - 二期已全部完成并提交（U1–U6、D9，`5aaae13`…`5666784`），见 [二期契约](tasks/teaching-phase2/README.md)、[二期评估](tasks/teaching-phase2/evaluation-2026-11-27.md)。评估遗留：第 2 项“继续”推进（`c05a79d`）、第 3 项改为模型学生评估（`9defb08`，[记录](tasks/teaching-phase2/student-model-2026-11-29.md)）、第 4 项概念 id 不进正文（`2dbf98d`）均已验收；第 1 项无正文轮次用户决定暂不处理。
 - 一期（T1–T6）已全部验收发布，见 [一期契约](tasks/teaching-phase1/README.md)，分期规划在其 §7。
 - 工作区另有用户本地改动 `BrandLogo.jsx`、`DesignPreview.jsx`，不属于任何任务提交范围。
 
-下一动作：开工 V3（复盘生成与保存）：按 [TASKS](tasks/teaching-phase3/TASKS.md) V3 实现，结构化调用复用 `generateStructured`（`normalize` 校验类型与引用）；任务提交不含 `BrandLogo.jsx`、`DesignPreview.jsx`。推送、合并与发布只按用户明确要求。
+下一动作：开工 V4（复盘视图与概念串联）：按 [TASKS](tasks/teaching-phase3/TASKS.md) V4 实现，替换 V3 的只读 `ReviewPanel`；误解展开原话按 `sources` 查找并容忍找不到；任务提交不含 `BrandLogo.jsx`、`DesignPreview.jsx`。推送、合并与发布只按用户明确要求。
 
 ## 3. 验证证据
+
+V3（11-30，验收后提交）：单元测试 360/360、`session-loop` 17/17、改动文件 eslint、`vite build`；浏览器模拟接口五档各 15/15，回归 V2 100/100、V1 115/115；DeepSeek `deepseek-flash` 复盘探针两轮各 3/3（收紧指令后文字无编号、无第三人称；结论准确，闭包一份有两处转述不准）。
 
 V2（11-30，验收后提交为 `754f873`）：单元测试 351/351、`session-loop` 17/17、改动文件 eslint、`vite build`；浏览器模拟接口五档各 20/20，V1 回归 115/115；DeepSeek `deepseek-flash` 出题探针两轮各 3/3（第一轮 12 题 2 题标错答案；出题 + 核对后 13 题标注答案全对，1 题题干自相矛盾、1 题解析不严谨；核对未实际拦截过错题）。
 
@@ -73,7 +76,7 @@ B-04 的 MutationObserver 错误：`src` 中无此调用，来源仍未定位；
 - [文档导航](README.md)、[Harness 方法](harness/README.md)
 - [现行业务与架构](knowledge/agent-upgrade.md)、[阶段总结](knowledge/agent-upgrade-summary.md)
 - [ADR-002：完整文件备份](decisions/ADR-002-data-backup.md)
-- [ADR-007：旁注、小测与复盘](decisions/ADR-007-concept-asides-quiz-review.md)（提议）、[V1 记录](tasks/teaching-phase3/v1-2026-11-29.md)、[V2 记录](tasks/teaching-phase3/v2-2026-11-30.md)
+- [ADR-007：旁注、小测与复盘](decisions/ADR-007-concept-asides-quiz-review.md)（提议）、[V1 记录](tasks/teaching-phase3/v1-2026-11-29.md)、[V2 记录](tasks/teaching-phase3/v2-2026-11-30.md)、[V3 记录](tasks/teaching-phase3/v3-2026-11-30.md)
 - [ADR-003：教学状态与引用](decisions/ADR-003-teaching-state.md)、[ADR-004：直接引导](decisions/ADR-004-direct-guidance.md)（提议）、[ADR-005：重试作废旧题](decisions/ADR-005-retry-supersedes-questions.md)、[ADR-006：教学方式字段](decisions/ADR-006-teaching-style.md)
 - [改动点整理（2026-11-24）](tasks/improvement-points-2026-11-24.md)
 - [测试保活与上下文实测验证](tasks/context-usage-2026-11-21.md)
