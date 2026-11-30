@@ -102,12 +102,14 @@ test('system prompt 只由模式决定，外部塞不进自定义提示词', () 
 });
 
 // 拆分后与 1fae9f7 的 socratic.md 逐字相同（6eef8f038333…）；此后只有 D9 的两处：「一轮只推进一个概念」与首轮先铺垫；
-// 以及评估遗留第 4 项在共用部分加的一句：概念 id 不进正文
-test('追问的拼装结果固定：拆分逐字不变，只多出 D9 的两处与概念 id 一句', () => {
-  assert.equal(createHash('sha256').update(socraticMd).digest('hex'), 'a5aee95c28419df50239e0a4617097fc7dfb4829d8effca1828c32cec509687d');
+// 以及评估遗留第 4 项在共用部分加的一句：概念 id 不进正文；三期 V1 把概念链接改为计划里的概念首次提到即链（浮窗入口）
+test('追问的拼装结果固定：拆分逐字不变，只多出 D9 的两处、概念 id 一句与概念链接一句', () => {
+  assert.equal(createHash('sha256').update(socraticMd).digest('hex'), '14f0c7b6843077c5fcf785afc48133b5f7b93b417e1b39b99a1334a7e9fb1d87');
   assert.equal(socraticMd.includes('**一轮只推进一个概念**'), true);
   assert.equal(socraticMd.includes('不要只有题目没有正文'), true);
   assert.equal(socraticMd.includes('概念 id 只给程序用'), true);
+  assert.equal(socraticMd.includes('还没讲到的都算'), true);
+  assert.equal(socraticMd.includes('提到之前讲过的概念时'), false);
   assert.equal(socraticMd.includes('摸底的第一轮可以直接问'), false);
 });
 

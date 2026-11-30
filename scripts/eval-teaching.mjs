@@ -392,6 +392,12 @@ async function runTopic(key) {
         return (plan?.concepts ?? []).map((item) => item.id)
           .filter((id) => /[_\d]|^[a-z]+$/i.test(id) && new RegExp(`(^|[^A-Za-z0-9_])${id}($|[^A-Za-z0-9_])`).test(visible));
       })(),
+      // 正文里的概念链接（浮窗入口）：链到的 id、不在本轮计划里的、同一轮重复的
+      conceptLinks: (() => {
+        const ids = [...turn.parts.filter((part) => part.type === 'text').map((part) => part.text).join('').matchAll(/\]\(#concept:([^)\s]*)\)/g)].map((match) => match[1]);
+        const known = new Set((plan?.concepts ?? []).map((item) => item.id));
+        return { ids, unknown: ids.filter((id) => !known.has(id)), repeated: ids.filter((id, index) => ids.indexOf(id) !== index) };
+      })(),
       // 本轮开始时当前概念已是自称会或已验证，本轮结束仍停在它上面（null = 不适用）
       stayAfterClaim: ['claimed', 'verified'].includes(beforeStatus) ? plan?.currentConceptId === before.currentConceptId : null,
     });
@@ -413,7 +419,8 @@ async function runTopic(key) {
   }
 
   const references = projectReferences(state.turns);
-  const links = turns.flatMap((turn) => [...(turn.text ?? '').matchAll(/\]\(#((?:ref|concept):[^)\s]*)\)/g)].map((match) => match[1].replace(/^ref:/, '')));
+  // 图的链接要能跳到；概念链接（三期 V1 起计划里的概念都可链，打开浮窗）另行统计
+  const links = turns.flatMap((turn) => [...(turn.text ?? '').matchAll(/\]\(#ref:([^)\s]*)\)/g)].map((match) => match[1]));
   return { key, turns, rollback, links, brokenLinks: links.filter((ref) => !references.has(ref)) };
 }
 
@@ -464,7 +471,9 @@ const summary = {
   '追问每轮题数': all.filter((turn) => turn.style !== 'direct').map((turn) => turn.questions.length).join(' ') || '无',
   图: tools.filter((item) => item.refId).length,
   题目带引用: rate(questions, (item) => item.refs.length > 0),
-  正文引用: `${topics.reduce((sum, topic) => sum + topic.links.length, 0)}（失效 ${topics.reduce((sum, topic) => sum + topic.brokenLinks.length, 0)}）`,
+  正文图引用: `${topics.reduce((sum, topic) => sum + topic.links.length, 0)}（失效 ${topics.reduce((sum, topic) => sum + topic.brokenLinks.length, 0)}）`,
+  '正文概念链接（每轮个数）': all.map((turn) => turn.conceptLinks?.ids.length ?? 0).join(' '),
+  '概念链接计划外/同轮重复': `${all.reduce((sum, turn) => sum + (turn.conceptLinks?.unknown.length ?? 0), 0)}/${all.reduce((sum, turn) => sum + (turn.conceptLinks?.repeated.length ?? 0), 0)}`,
   '占用估算/接口用量（仅单步轮）': withUsage.map((turn) => `${turn.estimate}/${turn.usage.inputTokens}`).join(' ') || '无',
   未注册工具续聊: topics[0]?.rollback ?? '未跑',
 };

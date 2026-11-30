@@ -11,11 +11,34 @@ function labelOf(target, t) {
     : t('AgentChat.references.concept', { title: target.title });
 }
 
-/** 正文里的引用：有效时是页内跳转按钮，失效时是普通文字。 */
+const LINK_CLASS =
+  'inline text-left font-medium text-sage-700 underline decoration-sage-300 decoration-dotted underline-offset-2 hover:text-sage-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500/30';
+
+/**
+ * 正文里的引用：图是页内跳转按钮；计划里的概念打开概念浮窗（浮窗里可再跳到原讲解）；
+ * 失效时是普通文字。
+ */
 export function ReferenceLink({ href, children }) {
   const { t } = useTranslation();
-  const { references, jump } = useContext(ReferenceContext);
-  const target = references.get(refFromHref(href));
+  const { references, jump, askConcept, concepts } = useContext(ReferenceContext);
+  const ref = refFromHref(href);
+  const conceptId = ref?.startsWith('concept:') ? ref.slice('concept:'.length) : '';
+  if (conceptId && askConcept && concepts?.has(conceptId)) {
+    return (
+      <button
+        type="button"
+        title={t('AgentChat.aside.askConcept', { name: concepts.get(conceptId) })}
+        onClick={(event) => {
+          event.stopPropagation();
+          askConcept(conceptId, event.currentTarget);
+        }}
+        className={LINK_CLASS}
+      >
+        {children}
+      </button>
+    );
+  }
+  const target = references.get(ref);
   if (!target || !jump) return <span>{children}</span>;
   return (
     <button
@@ -25,7 +48,7 @@ export function ReferenceLink({ href, children }) {
         event.stopPropagation();
         jump(target, event.currentTarget);
       }}
-      className="inline text-left font-medium text-sage-700 underline decoration-sage-300 decoration-dotted underline-offset-2 hover:text-sage-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500/30"
+      className={LINK_CLASS}
     >
       {children}
     </button>

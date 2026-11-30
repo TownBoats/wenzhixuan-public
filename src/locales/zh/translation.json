@@ -90,6 +90,33 @@
       "optionDefault": "请选择模式"
     },
     "AgentChat": {
+      "aside": {
+        "title": "问一问",
+        "ask": "问一问",
+        "askConcept": "问一问：{{name}}",
+        "close": "关闭浮窗",
+        "followUpPlaceholder": "接着问……",
+        "send": "追问",
+        "stop": "停止",
+        "retry": "重试",
+        "addToMain": "加进主线",
+        "addToMainHint": "让导师在主对话里接着讲",
+        "addToMainBusy": "主对话正在讲解，结束后可用",
+        "jump": "跳到原讲解",
+        "streaming": "正在讲……",
+        "cancelled": "已停止。",
+        "timeout": "讲解超时了。",
+        "failed": "没能讲出来。",
+        "failedDetail": "没能讲出来（{{detail}}）。",
+        "interrupted": "上次没讲完（页面刷新时中断）。",
+        "limit": "这里已问满 {{count}} 次，可以加进主线接着学。",
+        "notConfigured": "先在设置里配置主模型",
+        "note": "浮窗内容不发给主线导师",
+        "saved": "旁注",
+        "unfinished": "未完成",
+        "quote": "「{{text}}」",
+        "textLabel": "旁注"
+      },
       "references": {
         "jump": "跳到{{name}}",
         "figure": "图 {{number}}：{{title}}",
@@ -120,6 +147,7 @@
         "collapsePlan": "收起学习计划",
         "backToQuestions": "回到问题（{{count}} 题）",
         "node": "{{name}}，{{status}}",
+        "nodeAsk": "{{name}}，{{status}}，问一问",
         "nodeJump": "{{name}}，{{status}}，跳到讲解",
         "questionTab": "第 {{number}} 题，{{status}}"
       },

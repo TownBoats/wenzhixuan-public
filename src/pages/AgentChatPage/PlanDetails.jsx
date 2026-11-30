@@ -12,15 +12,27 @@ const STATUS_META = {
   verified: { icon: 'CircleCheck', className: 'text-sage-700' },
 };
 
-function ConceptRow({ concept, names, isCurrent }) {
+function ConceptRow({ concept, names, isCurrent, onAsk }) {
   const { t } = useTranslation();
   const meta = STATUS_META[concept.status] ?? STATUS_META.unknown;
+  const status = t(`AgentChat.plan.status.${concept.status}`);
   return (
     <li className={cn('rounded-sm px-2 py-1.5', isCurrent && 'bg-sage-50')} aria-current={isCurrent ? 'step' : undefined}>
       <div className="flex items-start gap-2">
         <Icon name={meta.icon} size={14} className={cn('mt-0.5 shrink-0', meta.className)} />
-        <span className="min-w-0 flex-1 break-words text-small text-ink-900">{concept.name}</span>
-        <span className="shrink-0 text-caption text-ink-500">{t(`AgentChat.plan.status.${concept.status}`)}</span>
+        {onAsk ? (
+          <button
+            type="button"
+            onClick={() => onAsk(concept.id)}
+            aria-label={t('AgentChat.panel.nodeAsk', { name: concept.name, status })}
+            className="min-h-6 min-w-0 flex-1 break-words text-left text-small text-ink-900 decoration-sage-300 decoration-dotted underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500/30"
+          >
+            {concept.name}
+          </button>
+        ) : (
+          <span className="min-w-0 flex-1 break-words text-small text-ink-900">{concept.name}</span>
+        )}
+        <span className="shrink-0 text-caption text-ink-500">{status}</span>
       </div>
       {concept.requires.length > 0 && (
         <p className="ml-6 mt-0.5 break-words text-caption text-ink-500">
@@ -40,9 +52,10 @@ ConceptRow.propTypes = {
   concept: PropTypes.object.isRequired,
   names: PropTypes.instanceOf(Map).isRequired,
   isCurrent: PropTypes.bool.isRequired,
+  onAsk: PropTypes.func,
 };
 
-function PlanDetails({ plan, running, onRequestChange }) {
+function PlanDetails({ plan, running, onRequestChange, onAskConcept }) {
   const { t } = useTranslation();
   const names = new Map(plan.concepts.map((item) => [item.id, item.name]));
 
@@ -74,6 +87,7 @@ function PlanDetails({ plan, running, onRequestChange }) {
             concept={concept}
             names={names}
             isCurrent={concept.id === plan.currentConceptId}
+            onAsk={onAskConcept}
           />
         ))}
       </ul>
@@ -92,6 +106,8 @@ PlanDetails.propTypes = {
   plan: PropTypes.object.isRequired,
   running: PropTypes.bool.isRequired,
   onRequestChange: PropTypes.func.isRequired,
+  /** 点概念名打开概念浮窗；不传则只显示 */
+  onAskConcept: PropTypes.func,
 };
 
 export default PlanDetails;

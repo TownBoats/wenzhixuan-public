@@ -10,7 +10,7 @@ import PlanAdjustForm from './PlanAdjustForm';
  *
  * - 收起：一条细脊，概念名在悬停或聚焦时显示
  * - 展开：同一组节点与概念名逐行对齐，成为完整计划
- * - 节点可跳到讲过它的那一轮；没讲过的不可跳
+ * - 节点（展开时连同概念名）打开概念浮窗；讲过的概念可在浮窗里跳回原讲解
  */
 
 const NODE_CLASS = {
@@ -57,7 +57,7 @@ function LearningPath({
   onContinue,
 }) {
   const { t } = useTranslation();
-  const { references, jump } = useContext(ReferenceContext);
+  const { askConcept } = useContext(ReferenceContext);
   const listRef = useRef(null);
   useNodeTransition(listRef, expanded, plan);
 
@@ -108,7 +108,6 @@ function LearningPath({
         {plan.concepts.map((concept, index) => {
           const isCurrent = concept.id === plan.currentConceptId;
           const next = plan.concepts[index + 1];
-          const target = references.get(`concept:${concept.id}`);
           const status = t(
             isCurrent && concept.status === 'unknown'
               ? 'AgentChat.panel.learning'
@@ -139,13 +138,13 @@ function LearningPath({
                 )}
                 <button
                   type="button"
-                  aria-disabled={!target}
-                  aria-label={t(target ? 'AgentChat.panel.nodeJump' : 'AgentChat.panel.node', { name: concept.name, status })}
-                  onClick={(event) => target && jump?.(target, event.currentTarget)}
+                  aria-disabled={!askConcept}
+                  aria-label={t(askConcept ? 'AgentChat.panel.nodeAsk' : 'AgentChat.panel.node', { name: concept.name, status })}
+                  onClick={(event) => askConcept?.(concept.id, event.currentTarget)}
                   className={cn(
                     'group absolute left-1/2 top-0 flex h-10 w-10 -translate-x-1/2 items-center justify-center rounded-full',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500/40',
-                    !target && 'cursor-default',
+                    !askConcept && 'cursor-default',
                   )}
                 >
                   {isCurrent ? (
@@ -179,14 +178,20 @@ function LearningPath({
               {expanded && (
                 <div className="min-w-0 py-2">
                   <p className="flex items-baseline justify-between gap-3">
-                    <span
+                    <button
+                      type="button"
+                      // 节点已有完整名称与状态，这里不再进入读屏顺序
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      disabled={!askConcept}
+                      onClick={(event) => askConcept?.(concept.id, event.currentTarget)}
                       className={cn(
-                        'min-w-0 break-words',
+                        'min-w-0 break-words text-left decoration-sage-300 decoration-dotted underline-offset-4 hover:underline disabled:hover:no-underline',
                         isCurrent ? 'text-h2 font-semibold text-ink-900' : 'text-body text-ink-700',
                       )}
                     >
                       {concept.name}
-                    </span>
+                    </button>
                     <span className={cn('shrink-0 text-caption', concept.status === 'gap' ? 'text-sun-700' : 'text-ink-500')}>
                       {status}
                     </span>

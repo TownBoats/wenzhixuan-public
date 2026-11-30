@@ -101,6 +101,8 @@ function LessonPanel({
 
       <div
         hidden={expanded}
+        // 选中题目里的文字可以「问一问」，旁注挂在题目所在的轮次
+        data-aside-turn={pickedTurn?.id ?? latestId ?? undefined}
         className={
           side
             ? 'col-start-2 row-start-1 min-h-0 overflow-y-auto pb-10 pl-3 pr-6 pt-[clamp(1.25rem,9vh,5.5rem)] scrollbar-none xl:pr-9'

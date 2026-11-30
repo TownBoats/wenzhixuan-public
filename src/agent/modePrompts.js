@@ -8,7 +8,11 @@ import normalMd from './skills/normal.md?raw';
 import baseMd from './skills/teaching-base.md?raw';
 import socraticMd from './skills/socratic.md?raw';
 import directMd from './skills/direct.md?raw';
+import asideMd from './skills/aside.md?raw';
 import { composeTeaching, createModes, MODE_NORMAL, MODE_SOCRATIC, STYLE_DIRECT } from './modes.js';
+
+/** 概念浮窗的讲解指令（旁路调用，不进主运行）。 */
+export const ASIDE_PROMPT = asideMd.trim();
 
 export const MODES = createModes({
   [MODE_NORMAL]: normalMd,

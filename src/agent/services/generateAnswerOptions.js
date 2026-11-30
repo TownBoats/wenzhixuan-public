@@ -14,6 +14,7 @@ import { generateText, jsonSchema, stepCountIs, tool } from 'ai';
 import { createOpenAI } from '@ai-sdk/openai';
 
 import { normalizeEndpoint } from '../modelAdapter.js';
+import { createThinkingOffFetch, needsThinkingOff } from './sideCall.js';
 
 /** 五档，顺序即界面从低到高的排列顺序。 */
 export const OPTION_LEVELS = Object.freeze(['none', 'heard', 'basic', 'familiar', 'expert']);
@@ -62,33 +63,6 @@ const OPTIONS_SCHEMA = jsonSchema({
 
 /** 唯一的输出通道：模型只能以调用这个工具的方式提交候选答案。 */
 const SUBMIT_OPTIONS_TOOL = 'submit_options';
-
-/** 在思考模式下拒绝强制 tool_choice 的端点（实测 DeepSeek；智谱同约定一并处理）。 */
-const NEEDS_THINKING_OFF = /deepseek|bigmodel/i;
-
-/**
- * 给 fetch 套一层请求体注入：对上述端点关闭思考模式。
- * 模式同 modelAdapter 的 createGateFetch（只增不改、非 JSON 请求体保持原样），但不需要开闸哑弹——
- * 本服务是非流式调用。
- */
-function createOptionFetch(baseFetch) {
-  const fetchImpl = baseFetch || globalThis.fetch;
-  return async function optionFetch(input, init) {
-    let nextInit = init;
-    if (init && typeof init.body === 'string') {
-      try {
-        const parsed = JSON.parse(init.body);
-        nextInit = {
-          ...init,
-          body: JSON.stringify({ ...parsed, thinking: { type: 'disabled' } }),
-        };
-      } catch {
-        nextInit = init;
-      }
-    }
-    return fetchImpl(input, nextInit);
-  };
-}
 
 /**
  * 副模型是否可用：model / apiKey / 绝对 endpoint 三项齐全。
@@ -221,7 +195,7 @@ export async function generateAnswerOptions({
 
   // 思考模式下强制 tool_choice 会被拒的端点，注入 thinking:disabled（见文件头实测记录）。
   const endpoint = String(config?.endpoint ?? config?.baseURL ?? '');
-  const fetchImpl = NEEDS_THINKING_OFF.test(endpoint) ? createOptionFetch(baseFetch) : baseFetch;
+  const fetchImpl = needsThinkingOff(endpoint) ? createThinkingOffFetch(baseFetch) : baseFetch;
 
   // provider：每次按快照新建，不复用（与 modelAdapter 同纪律）；测试注入模型时不建连接。
   const languageModel =

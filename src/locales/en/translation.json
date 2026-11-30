@@ -90,6 +90,33 @@
       "optionDefault": "Please select a mode"
     },
     "AgentChat": {
+      "aside": {
+        "title": "Ask about",
+        "ask": "Ask",
+        "askConcept": "Ask about {{name}}",
+        "close": "Close",
+        "followUpPlaceholder": "Ask a follow-up…",
+        "send": "Ask",
+        "stop": "Stop",
+        "retry": "Retry",
+        "addToMain": "Add to lesson",
+        "addToMainHint": "Have the tutor continue this in the main lesson",
+        "addToMainBusy": "The tutor is still explaining; available when it finishes",
+        "jump": "Go to explanation",
+        "streaming": "Explaining…",
+        "cancelled": "Stopped.",
+        "timeout": "The explanation timed out.",
+        "failed": "Could not get an explanation.",
+        "failedDetail": "Could not get an explanation ({{detail}}).",
+        "interrupted": "Not finished last time (the page was reloaded).",
+        "limit": "You have asked {{count}} times here. Add it to the lesson to keep going.",
+        "notConfigured": "Configure the main model in Settings first",
+        "note": "Not sent to the main tutor",
+        "saved": "Asides",
+        "unfinished": "unfinished",
+        "quote": "“{{text}}”",
+        "textLabel": "Aside"
+      },
       "references": {
         "jump": "Jump to {{name}}",
         "figure": "Figure {{number}}: {{title}}",
@@ -120,6 +147,7 @@
         "collapsePlan": "Collapse learning plan",
         "backToQuestions": "Back to questions ({{count}})",
         "node": "{{name}}, {{status}}",
+        "nodeAsk": "{{name}}, {{status}}, ask about it",
         "nodeJump": "{{name}}, {{status}}, go to explanation",
         "questionTab": "Question {{number}}, {{status}}"
       },

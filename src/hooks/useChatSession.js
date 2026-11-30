@@ -11,7 +11,10 @@ import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 
 import { MODE_SOCRATIC, getModeForStyle } from '../agent/modes.js';
 import { runTeachingAgent } from '../agent/runTeachingAgent.js';
+import { streamAside, SIDE_CANCELLED, SIDE_OK, SIDE_TIMEOUT } from '../agent/services/sideCall.js';
 import {
+  ASIDE_STATUS,
+  buildAsideRequest,
   buildModelContext,
   collectStudentTexts,
   projectLearningPlan,
@@ -65,6 +68,14 @@ function contextForRun(nextState) {
   return messages;
 }
 
+/** 旁路调用结果 → 旁注收尾原因。 */
+function asideReason(status) {
+  if (status === SIDE_OK) return ASIDE_STATUS.COMPLETED;
+  if (status === SIDE_CANCELLED) return ASIDE_STATUS.CANCELLED;
+  if (status === SIDE_TIMEOUT) return ASIDE_STATUS.TIMEOUT;
+  return ASIDE_STATUS.FAILED;
+}
+
 /**
  * @param {Object} params
  * @param {Object} params.modes    `modes.js` 的 `createModes()` 产物（id → 模式对象），由页面装配
@@ -75,6 +86,8 @@ function contextForRun(nextState) {
  * @param {(record: Object) => void} [params.onDebug] 调试记录回调；不传则不产生记录
  * @param {string} [params.conversationId]     续接既有会话时传入
  * @param {Function} [params.runner]           运行层入口（默认 `runTeachingAgent`；测试可注入假运行层）
+ * @param {string} [params.asidePrompt]        概念浮窗的讲解指令（页面从 `modePrompts` 传入）
+ * @param {Function} [params.asideRunner]      旁路调用入口（默认 `streamAside`；测试可注入）
  */
 export function useChatSession({
   modes,
@@ -85,6 +98,8 @@ export function useChatSession({
   conversationId = null,
   onDebug,
   runner = runTeachingAgent,
+  asidePrompt = '',
+  asideRunner = streamAside,
 } = {}) {
   const [state, dispatch] = useReducer(reduceSession, undefined, () =>
     createInitialState({ conversationId, mode }),
@@ -106,6 +121,13 @@ export function useChatSession({
 
   /** 当前运行的控制器：`{ runId, controller }`。属于「这次运行」，随 runId 管理。 */
   const controllerRef = useRef(null);
+
+  /** 旁路调用的控制器：asideId → `{ runId, controller }`，与主运行互不影响。 */
+  const asideControllersRef = useRef(new Map());
+  const abortAsides = useCallback(() => {
+    for (const { controller } of asideControllersRef.current.values()) controller.abort();
+    asideControllersRef.current.clear();
+  }, []);
 
   const modesRef = useRef(modes);
   modesRef.current = modes;
@@ -338,6 +360,110 @@ export function useChatSession({
     [apply],
   );
 
+  // ── 旁注（概念浮窗）──
+
+  /** 跑一次旁路讲解：材料由当前状态现算，片段与收尾都带本次调用的 runId。 */
+  const runAside = useCallback(
+    async ({ turnId, asideId, runId }) => {
+      const turns = stateRef.current.turns;
+      const aside = turns.find((turn) => turn.id === turnId)?.asides?.find((item) => item.id === asideId);
+      if (!aside) return null;
+
+      const controller = new AbortController();
+      asideControllersRef.current.get(asideId)?.controller.abort();
+      asideControllersRef.current.set(asideId, { runId, controller });
+
+      let result;
+      try {
+        result = await asideRunner({
+          callId: runId,
+          config,
+          system: asidePrompt,
+          messages: buildAsideRequest(turns, turnId, asideId),
+          abortSignal: controller.signal,
+          onDelta: (delta) => apply({ type: 'ASIDE_DELTA', turnId, asideId, runId, delta }),
+        });
+      } catch {
+        result = { status: 'failed' };
+      } finally {
+        if (asideControllersRef.current.get(asideId)?.runId === runId) asideControllersRef.current.delete(asideId);
+      }
+      apply({
+        type: 'ASIDE_FINISHED',
+        turnId,
+        asideId,
+        runId,
+        reason: asideReason(result?.status),
+        text: result?.text,
+        detail: result?.detail,
+      });
+      return result ?? null;
+    },
+    [apply, asidePrompt, asideRunner, config],
+  );
+
+  /**
+   * 在某一轮上打开新的旁注并开始讲解。
+   * @returns {string|null} 旁注 id；条件不满足时为 null
+   */
+  const askAside = useCallback(
+    ({ turnId, anchor, question } = {}) => {
+      const asideId = createId();
+      const runId = createId();
+      const next = apply({ type: 'ASIDE_STARTED', turnId, asideId, runId, anchor, question, createdAt: Date.now() });
+      if (!next) return null;
+      runAside({ turnId, asideId, runId });
+      return asideId;
+    },
+    [apply, runAside],
+  );
+
+  /** 在已有旁注里追问（`question`），或重试没得到回答的那一问（不传 `question`）。 */
+  const continueAside = useCallback(
+    ({ turnId, asideId, question } = {}) => {
+      const runId = createId();
+      const next = apply({ type: 'ASIDE_STARTED', turnId, asideId, runId, question });
+      if (!next) return false;
+      runAside({ turnId, asideId, runId });
+      return true;
+    },
+    [apply, runAside],
+  );
+
+  /** 取消旁路讲解：先标记，再中止；之后到达的片段与结果都被丢弃。 */
+  const cancelAside = useCallback(
+    ({ turnId, asideId } = {}) => {
+      const entry = asideControllersRef.current.get(asideId);
+      if (!entry) return;
+      apply({ type: 'ASIDE_FINISHED', turnId, asideId, runId: entry.runId, reason: ASIDE_STATUS.CANCELLED });
+      entry.controller.abort();
+      asideControllersRef.current.delete(asideId);
+    },
+    [apply],
+  );
+
+  /**
+   * 「加进主线」：在主对话新开一轮，待答题暂缓。主运行进行中是空操作。
+   * `requestText` 只传学生自己在浮窗里写的问题。
+   */
+  const requestAsideInMain = useCallback(
+    ({ text, requestText } = {}) => {
+      const turnId = createId();
+      const runId = createId();
+      const nextState = apply({
+        type: 'ASIDE_REQUESTED_IN_MAIN',
+        text,
+        requestText,
+        turnId,
+        runId,
+        mode: stateRef.current.mode,
+      });
+      if (!nextState) return null;
+      return startRun({ turnId, runId, messages: contextForRun(nextState) });
+    },
+    [apply, startRun],
+  );
+
   /** 打开既有会话（来自存储读取结果）。先中止当前运行，再整体替换。 */
   const openConversation = useCallback(
     (record) => {
@@ -346,6 +472,7 @@ export function useChatSession({
         controller.controller.abort();
         controllerRef.current = null;
       }
+      abortAsides();
       apply({
         type: 'OPEN_CONVERSATION',
         conversationId: record?.conversationId ?? record?.id ?? null,
@@ -354,7 +481,7 @@ export function useChatSession({
         turns: record?.turns ?? [],
       });
     },
-    [apply],
+    [abortAsides, apply],
   );
 
   /** 新会话：换 `conversationId` 并清空 turns（同样是整体替换，不逐个删）。 */
@@ -364,21 +491,23 @@ export function useChatSession({
       controller.controller.abort();
       controllerRef.current = null;
     }
+    abortAsides();
     apply({
       type: 'OPEN_CONVERSATION',
       conversationId: createId(),
       mode: stateRef.current.mode,
       turns: [],
     });
-  }, [apply]);
+  }, [abortAsides, apply]);
 
   // 卸载时中止在跑的那一次，避免运行层继续往已卸载的会话推事件
   useEffect(
     () => () => {
       controllerRef.current?.controller.abort();
       controllerRef.current = null;
+      abortAsides();
     },
-    [],
+    [abortAsides],
   );
 
   const view = deriveViewState(state);
@@ -420,6 +549,10 @@ export function useChatSession({
     setMode,
     openConversation,
     newConversation,
+    askAside,
+    continueAside,
+    cancelAside,
+    requestAsideInMain,
   };
 }
 

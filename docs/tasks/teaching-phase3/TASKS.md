@@ -28,6 +28,15 @@
 - `buildModelContext` 不读 `asides`；`collectStudentTexts` 不收旁注里的提问（只有“加进主线”后的 `requestText` 算）。
 - `historyStore` 白名单加 `asides` 与新来源 `aside_request`；TXT 在该轮末尾以“旁注”列出问答；备份往返保留。
 
+**实现修正（2026-11-29，V1 实现后）：**
+- 材料组装为 `buildAsideRequest`（`conversationState`）+ `agent/services/conceptAside.js`；指令经 `modePrompts.ASIDE_PROMPT` 读取，由页面传给 `useChatSession({ asidePrompt })`。
+- 旁注字段实为 `{ id, anchor, messages, status, createdAt }`，状态多一个 `timeout` 与恢复时的 `interrupted`；流式文本在不入库的 `pending`，调用身份 `runId` 与失败状态码 `detail` 也不入库。一个旁注最多问 6 次，一轮最多 20 条。会话命令为 `askAside` / `continueAside`（追问或重试）/ `cancelAside` / `requestAsideInMain`。
+- “加进主线”的消息为“请讲讲「概念名」。”或“请讲讲这段：「片段」”；`requestText` **只存学生在浮窗里自己写的追问**（附在消息里“我的问题：…”）。首问是程序生成、选中片段是讲解原文，都不算学生原话，否则会被计划工具当成验证证据。
+- 正文概念链接与路径节点从“跳转”改为打开浮窗，跳转移到浮窗里的“跳到原讲解”；没讲过的概念也能问。概念入口不在某一轮里时，旁注挂在讲它的那一轮，没讲过挂在最新一轮。
+- `generateStructured` 的 schema 只发给模型，SDK 不校验类型，V2/V3 必须在 `normalize` 里校验。
+- 真实端点探针脚本 `scripts/probe-aside.mjs`（3 个主题各先跑一轮直接教学，再问一次概念、一次选中片段）。
+- （2026-11-30 用户试用发现）正文里几乎没有概念链接：二期主线指令只要求链“之前讲过的概念”。改 `teaching-base.md` 为“每轮正文第一次提到计划里的概念就链，含没讲过的；每概念每轮一次；不为加链接而提概念”，并去掉“点击跳过去”的旧说法。改的是主线指令，需复跑浮窗探针（链接出现率）与二期教学评估（讲解质量不退化）；两个脚本已加概念链接统计。11-30 复跑：教学评估有正文轮 17/27 带链接、计划外 0，其余指标与二期同水平（见 V1 记录 §4）。
+
 **判据：** 三种入口都能打开；浮窗流式、可取消、失败可重试；主运行进行中可用；之后主对话请求的消息里没有旁注文字（单元测试）；“加进主线”只发一次（双击）、计划当前概念随导师更新；刷新、历史、备份往返后旁注在；旧会话无 `asides` 正常；390–1440 五档浏览器检查，窄屏选中若冲突则记录并只留概念入口；真实端点探针 3 个主题各问 2 次，看是否只讲所问、篇幅适中。
 
 ## V2 小测

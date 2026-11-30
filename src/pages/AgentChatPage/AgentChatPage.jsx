@@ -2,7 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { flushSync } from 'react-dom';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
-import MODES from '../../agent/modePrompts';
+import MODES, { ASIDE_PROMPT } from '../../agent/modePrompts';
 import { STYLE_DIRECT, getModeForStyle } from '../../agent/modes.js';
 import useChatSession from '../../hooks/useChatSession';
 import useMediaQuery from '../../hooks/useMediaQuery';
@@ -15,13 +15,16 @@ import {
 } from '../../utils/promptMigration';
 import MessageContent from '../../components/MessageContent/MessageContent';
 import { ReferenceContext } from '../../components/References/referenceContext';
-import { turnAnchor } from '../../utils/conversationState';
+import { asideMainRequest, asideQuestion, turnAnchor } from '../../utils/conversationState';
 import { BrandLogo, Button, Icon, Textarea, cn } from '@/components/ui';
 import LessonPanel, { LAYOUT_SIDE, LAYOUT_TAB } from './LessonPanel';
 import { PREPARING, countQuestions, mergeQuestions } from './mergeQuestions';
 import { useTurnAnchor } from './useTurnAnchor';
 import { useClientHeight } from './useClientHeight';
 import DebugDrawer from './DebugDrawer';
+import AsideChips from './AsideChips';
+import AsidePanel from './AsidePanel';
+import SelectionAsk from './SelectionAsk';
 import PlanBar from './PlanBar';
 import TeachingStyleBar from './TeachingStyleBar';
 import { useReferenceJump } from './useReferenceJump';
@@ -299,8 +302,12 @@ function AgentChatPage() {
     config,
     optionConfig,
     optionSystemPrompt,
+    asidePrompt: ASIDE_PROMPT,
     onDebug: debugLog.enabled ? debugLog.push : undefined,
   });
+  // 浮窗命令在引用上下文里，用镜像读最新会话，避免每个流式片段都换掉上下文
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
   // 载入 / 保存 / 提示。页面只读它的结果，不自己解析存储。
   const history = useConversationHistory({ session });
   // 历史抽屉的开合（纯 UI 状态，数据在打开时重读）
@@ -407,7 +414,80 @@ function AgentChatPage() {
     jumpOrigin.current = null;
     resetReference();
   }, [resetReference]);
-  const referenceValue = useMemo(() => ({ references, jump: jumpAnywhere }), [references, jumpAnywhere]);
+
+  // ── 概念浮窗：概念链接、路径节点、计划行、选中文字四个入口，同一个浮窗 ──
+  const [asideView, setAsideView] = useState(null);
+  const asideOpenerRef = useRef(null);
+  useEffect(() => setAsideView(null), [session.conversationId]);
+  const conceptNames = useMemo(
+    () => new Map((session.learningPlan?.concepts ?? []).map((concept) => [concept.id, concept.name])),
+    [session.learningPlan],
+  );
+  const openAsidePanel = useCallback((turnId, asideId, opener) => {
+    asideOpenerRef.current = opener ?? null;
+    setAsideView({ turnId, asideId });
+  }, []);
+  const closeAside = useCallback(() => {
+    setAsideView(null);
+    const opener = asideOpenerRef.current;
+    asideOpenerRef.current = null;
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+  }, []);
+
+  /**
+   * 打开某个概念的浮窗：挂在入口所在的轮次；入口不在某一轮里（路径、计划行）时，
+   * 挂在讲这个概念的那一轮，还没讲过就挂在最新一轮。同一轮已问过这个概念时直接打开那条。
+   */
+  const askConcept = useCallback((conceptId, source) => {
+    if (!configReady) {
+      setConfigOpen(true);
+      return;
+    }
+    const current = sessionRef.current;
+    const known = (id) => Boolean(id) && current.turns.some((turn) => turn.id === id);
+    const host = source?.closest?.('[data-aside-turn]')?.dataset.asideTurn;
+    const taught = current.references.get(`concept:${conceptId}`)?.anchor?.replace(/^turn:/, '');
+    const turnId = [host, taught, current.turns.at(-1)?.id].find(known);
+    if (!turnId) return;
+    const existing = current.turns
+      .find((turn) => turn.id === turnId)
+      ?.asides?.find((aside) => aside.anchor?.conceptId === conceptId);
+    if (existing) {
+      openAsidePanel(turnId, existing.id, source);
+      return;
+    }
+    const name = current.learningPlan?.concepts.find((concept) => concept.id === conceptId)?.name;
+    const anchor = { conceptId };
+    const asideId = current.askAside({ turnId, anchor, question: asideQuestion(anchor, name) });
+    if (asideId) openAsidePanel(turnId, asideId, source);
+  }, [configReady, openAsidePanel]);
+
+  const askQuote = useCallback(({ turnId, quote }) => {
+    if (!configReady) {
+      setConfigOpen(true);
+      return;
+    }
+    const anchor = { quote };
+    const asideId = sessionRef.current.askAside({ turnId, anchor, question: asideQuestion(anchor) });
+    if (asideId) openAsidePanel(turnId, asideId, null);
+  }, [configReady, openAsidePanel]);
+
+  const asideTitle = (aside) => {
+    const conceptId = aside.anchor?.conceptId;
+    if (conceptId) return conceptNames.get(conceptId) ?? aside.messages[0]?.text ?? '';
+    return t('AgentChat.aside.quote', { text: aside.anchor?.quote ?? '' });
+  };
+  const openAside = asideView
+    ? session.renderedTurns.find((turn) => turn.id === asideView.turnId)?.asides.find((aside) => aside.id === asideView.asideId) ?? null
+    : null;
+  const openAsideConcept = openAside?.anchor?.conceptId ?? '';
+  const asideMain = openAside ? asideMainRequest(openAside, conceptNames.get(openAsideConcept)) : null;
+  const asideJumpTarget = openAsideConcept ? session.references.get(`concept:${openAsideConcept}`) : null;
+
+  const referenceValue = useMemo(
+    () => ({ references, jump: jumpAnywhere, askConcept, concepts: conceptNames }),
+    [references, jumpAnywhere, askConcept, conceptNames],
+  );
 
   const showTurnQuestions = (turnId) => {
     setPicked({ id: turnId, latestId: latestTurn?.id });
@@ -716,6 +796,7 @@ function AgentChatPage() {
             <div
               key={turn.id}
               data-turn={turn.id}
+              data-aside-turn={turn.id}
               className="space-y-3"
               style={anchor?.id === turn.id ? { minHeight: anchor.minHeight } : undefined}
             >
@@ -730,6 +811,13 @@ function AgentChatPage() {
               <div tabIndex={-1} data-ref-target={turnAnchor(turn.id)} className="scroll-mt-4 rounded-md outline-none">
                 <MessageContent blocks={turn.blocks} />
               </div>
+
+              <AsideChips
+                asides={turn.asides}
+                titleOf={asideTitle}
+                activeId={asideView?.asideId}
+                onOpen={(asideId, opener) => openAsidePanel(turn.id, asideId, opener)}
+              />
 
               {/* 刷新时没跑完的那一轮：内容保留、明确告知、不自动重放 */}
               {turn.status === 'interrupted' && (
@@ -902,6 +990,36 @@ function AgentChatPage() {
       </div>
       </main>
 
+      <SelectionAsk rootRef={scrollRef} enabled={history.ready && renderedTurns.length > 0} onAsk={askQuote} />
+
+      {openAside && (
+        <AsidePanel
+          aside={openAside}
+          title={asideTitle(openAside)}
+          ready={configReady}
+          canAddToMain={configReady && !session.isRunning && Boolean(asideMain?.text)}
+          onFollowUp={(question) => session.continueAside({ ...asideView, question })}
+          onRetry={() => session.continueAside(asideView)}
+          onStop={() => session.cancelAside(asideView)}
+          onAddToMain={() => {
+            if (!asideMain?.text) return;
+            session.requestAsideInMain(asideMain);
+            closeAside();
+          }}
+          onJump={
+            asideJumpTarget
+              ? () => {
+                  const opener = asideOpenerRef.current;
+                  setAsideView(null);
+                  asideOpenerRef.current = null;
+                  jumpAnywhere(asideJumpTarget, opener);
+                }
+              : undefined
+          }
+          onClose={closeAside}
+        />
+      )}
+
       <DebugDrawer
         open={debugOpen && debugLog.enabled}
         records={debugLog.records}
@@ -944,6 +1062,7 @@ function AgentChatPage() {
             user: t('AgentChat.history.textUser'), assistant: t('AgentChat.history.textAssistant'),
             skipped: t('AgentChat.history.textSkipped'), explain: t('AgentChat.history.textExplain'),
             deferred: t('AgentChat.history.textDeferred'), goOn: t('AgentChat.style.continue'), untitled: t('AgentChat.history.untitled'),
+            aside: t('AgentChat.aside.textLabel'),
           });
           if (!result.ok) return result;
           try {

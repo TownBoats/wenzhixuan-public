@@ -36,6 +36,10 @@
 
 不新增存储键、不升 `schemaVersion`、不改备份格式版本。旧代码读新会话：新字段被白名单丢弃，旁注、小测、复盘不显示；**旧代码再保存该会话后这些数据永久丢失**；小测改过的状态在旧代码里回到计划快照的状态；`aside_request`、`quiz_followup` 清洗为 `input`。
 
+## 实施记录
+
+- 2026-11-29 V1 实现（2026-11-30 验收）：`turn.asides` 字段为 `{ id, anchor:{conceptId?|quote?}, messages:[{role,text}], status, createdAt }`，状态 completed / cancelled / timeout / failed / interrupted；流式中间态、调用身份与状态码不入库。`aside_request` 的 `requestText` 只存学生在浮窗里写的追问。详见 [V1 记录](../tasks/teaching-phase3/v1-2026-11-29.md)。小测与复盘字段待 V2、V3。
+
 ## 遗留风险
 
 - 选择题可猜对，`verified` 可能虚高；以“≥2 题全对”缓解，V6 观察。

@@ -7,7 +7,7 @@
  * - 损坏数据只跳过，不丢弃整键、不写回
  */
 
-import { teachingStyleField } from './conversationState.js';
+import { restoreAside, teachingStyleField } from './conversationState.js';
 import { sanitizeRefs } from '../agent/references.js';
 import { sanitizeTokenUsage } from './tokenUsage.js';
 
@@ -44,7 +44,9 @@ const TURN_STATUSES = new Set([
 const QUESTION_STATES = new Set(['pending', 'answered', 'skipped']);
 const QUESTION_RESOLUTIONS = new Set(['superseded', 'explain', 'deferred']);
 const TOOL_STATUSES = new Set(['running', 'completed', 'failed']);
-const USER_MESSAGE_SOURCES = new Set(['input', 'answer', 'plan_request', 'continue']);
+const USER_MESSAGE_SOURCES = new Set(['input', 'answer', 'plan_request', 'continue', 'aside_request']);
+/** 带学生原话 `requestText` 的来源。 */
+const REQUEST_SOURCES = new Set(['plan_request', 'aside_request']);
 /** 失败类别：只落地运行层会产出的值，未知值归 null。 */
 const ERROR_KINDS = new Set(['timeout', 'failed']);
 
@@ -168,7 +170,7 @@ function sanitizeUserMessage(message) {
     source: USER_MESSAGE_SOURCES.has(message.source) ? message.source : 'input',
     questionId: isNonEmptyString(message.questionId) ? message.questionId : null,
     selectedLevel: isNonEmptyString(message.selectedLevel) ? message.selectedLevel : null,
-    ...(message.source === 'plan_request' && isNonEmptyString(message.requestText)
+    ...(REQUEST_SOURCES.has(message.source) && isNonEmptyString(message.requestText)
       ? { requestText: stripGate(message.requestText).trim() }
       : {}),
   };
@@ -329,7 +331,14 @@ function sanitizeTurn(turn) {
     errorKind: ERROR_KINDS.has(turn.errorKind) ? turn.errorKind : null,
     contextUsage: sanitizeTokenUsage(turn.contextUsage),
     usageModel: isNonEmptyString(turn.usageModel) ? stripGate(turn.usageModel) : null,
+    // 旁注（ADR-007）：只存结束态的问答，运行中的存为中断；没有时不带字段
+    ...sanitizeAsides(turn.asides),
   };
+}
+
+function sanitizeAsides(value) {
+  const asides = (Array.isArray(value) ? value : []).map(restoreAside).filter(Boolean);
+  return asides.length > 0 ? { asides } : {};
 }
 
 /**

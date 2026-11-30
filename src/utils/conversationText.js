@@ -67,7 +67,7 @@ function readableLegacyContent(content) {
 }
 
 /** A reading projection of dialogue and ready diagram sources, without configuration or protocol metadata. */
-export function formatConversationText(record, { user = '我', assistant = '问知轩', skipped = '跳过', explain = '请直接讲解', deferred = '暂未作答', goOn = '继续', untitled = '对话记录' } = {}) {
+export function formatConversationText(record, { user = '我', assistant = '问知轩', skipped = '跳过', explain = '请直接讲解', deferred = '暂未作答', goOn = '继续', aside = '旁注', untitled = '对话记录' } = {}) {
   const blocks = [];
   const say = (role, value) => {
     const text = plainText(value);
@@ -109,6 +109,12 @@ export function formatConversationText(record, { user = '我', assistant = '问�
         if (question?.resolution === 'superseded') continue;
         if (question?.state === 'answered') say(user, question.answer);
         if (question?.state === 'skipped') say(user, { explain, deferred }[question.resolution] ?? skipped);
+      }
+      // 旁注列在该轮末尾，只有问答文字
+      for (const item of Array.isArray(turn?.asides) ? turn.asides : []) {
+        for (const message of Array.isArray(item?.messages) ? item.messages : []) {
+          say(`${aside} · ${message?.role === 'assistant' ? assistant : user}`, message?.text);
+        }
       }
     });
   } else {

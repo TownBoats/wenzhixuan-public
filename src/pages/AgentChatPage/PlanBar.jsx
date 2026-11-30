@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { Icon, cn } from '@/components/ui';
+import { ReferenceContext } from '../../components/References/referenceContext';
 import PlanDetails from './PlanDetails';
 
 /**
@@ -13,6 +14,7 @@ import PlanDetails from './PlanDetails';
 function PlanBar({ plan, running, onRequestChange }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const { askConcept } = useContext(ReferenceContext);
   const rootRef = useRef(null);
   const toggleRef = useRef(null);
 
@@ -80,7 +82,19 @@ function PlanBar({ plan, running, onRequestChange }) {
           aria-label={t('AgentChat.plan.title')}
           className="absolute inset-x-0 top-full z-30 mx-auto max-h-[70vh] w-full max-w-3xl overflow-y-auto border border-t-0 border-paper-200 bg-white px-4 py-3 shadow-lift scrollbar-custom sm:rounded-b-lg sm:px-6"
         >
-          <PlanDetails plan={plan} running={running} onRequestChange={handleRequest} />
+          <PlanDetails
+            plan={plan}
+            running={running}
+            onRequestChange={handleRequest}
+            onAskConcept={
+              askConcept
+                ? (conceptId) => {
+                    setOpen(false);
+                    askConcept(conceptId, toggleRef.current);
+                  }
+                : undefined
+            }
+          />
         </section>
       )}
     </div>

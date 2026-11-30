@@ -163,7 +163,7 @@ turn 状态为 streaming / awaiting_user / completed / failed / cancelled / inte
 
 ### 引用与跳转（2026-11-25）
 
-`explain_card` / `visualize` 的就绪结果带程序生成的 `refId`（`fig-` + 6 位）；`agent/references.js` 负责编号、收集与解析。正文用 `[文字](#ref:fig-…)`、`[文字](#concept:id)`，题目用可选 `refs`（至多 3 个，本轮刚画的图写 `latest_figure`）；未知引用忽略并在结果中告知模型。概念指向它最近一次成为当前概念的轮次。
+`explain_card` / `visualize` 的就绪结果带程序生成的 `refId`（`fig-` + 6 位）；`agent/references.js` 负责编号、收集与解析。正文用 `[文字](#ref:fig-…)`、`[文字](#concept:id)`（三期 V1 起，计划里的概念每轮首次提到即链，含没讲过的，点开是概念浮窗），题目用可选 `refs`（至多 3 个，本轮刚画的图写 `latest_figure`）；未知引用忽略并在结果中告知模型。概念指向它最近一次成为当前概念的轮次。
 
 `projectReferences` 给出页面可跳转的目录与“图 N”编号。跳转在页内比对 `data-ref-target`，不拼选择器、不改地址；失效引用显示为普通文字。从答题卡跳转只隐藏卡片，草稿保留。被引用内容（标题与所在轮讲解开头 500 字）作为材料发给副模型，优先级在约定之后、本轮正文之前。旧图没有 `refId`，照常显示但不可引用；旧代码丢弃 `refs`。
 
@@ -176,6 +176,18 @@ turn 状态为 streaming / awaiting_user / completed / failed / cancelled / inte
 ### 直接讲解（2026-11-25）
 
 未作答问题的处理方式由可选字段 `resolution` 表示，状态仍是 skipped：`superseded`（重试作废）、`explain`（请求直接讲解）、`deferred`（因该请求而暂缓），缺省为普通跳过。`EXPLAIN_QUESTION` 在一次转换中处理目标题与同轮其余待答题并立即续轮，是“全部处理完才续轮”的例外；正常作答与跳过不变。三者的汇总文案、界面标签与 TXT 各自区分，见 [ADR-004](../decisions/ADR-004-direct-guidance.md)。
+
+### 概念浮窗与旁注（2026-11-29，三期 V1）
+
+就某个概念或某段话单独讲，默认不打乱主线。四个入口打开同一个浮窗：正文里的概念链接、宽屏学习路径节点（展开时连同概念名）、窄屏计划行里的概念、选中讲解或题目里的文字后出现的“问一问”。正文概念链接与路径节点从“跳转”改为“打开浮窗”，浮窗里有“跳到原讲解”；图的链接与题目引用仍是跳转。没讲过的概念也能问。
+
+正文概念链接要靠主线模型写出。二期的指令只要求链“之前讲过的概念”，实测几乎不出现（二期评估 15 轮 0 个），V1 改为 `teaching-base.md`：每轮正文第一次提到计划里的概念（讲过、正在讲、没讲到的都算）就写 `[自然说法](#concept:id)`，每个概念每轮只链一次，不为加链接而提概念。渲染层只认计划里存在的 id，其他的显示为普通文字。链接出现率由 `probe-aside.mjs` 与 `eval-teaching.mjs` 统计。
+
+- **旁路调用**：`agent/services/sideCall.js`。`streamAside` 经 `runModelTurn` 单次流式、无工具，用主模型配置快照，默认 90 秒，`maxRetries:0`；`generateStructured` 一次 `generateText` + 强制提交工具（供 V2/V3），对 DeepSeek/智谱注入关闭思考（与候选答案服务共用）。结果分 ok / cancelled / timeout / failed / invalid，失败只带状态码；推理内容不进返回值。SDK 的 `jsonSchema` 不校验类型，结构化结果由调用方的 `normalize` 把关。
+- **材料**：`buildAsideRequest`（`conversationState`）+ `agent/services/conceptAside.js`：计划目标与约定、所问概念及前置概念名、选中片段（≤300 字）、讲解（概念取它成为当前概念的那一轮，否则取旁注所在轮，含该轮题干），总预算约 6000 字，讲解过长时以片段为中心截取；引用链接只留文字。材料只附在首问前，之后是浮窗内问答。指令 `agent/skills/aside.md`（经 `modePrompts.ASIDE_PROMPT` 读取）：只讲所问、不展开其他概念、正文 300 字以内、不提问、不改计划、不写概念 id；DeepSeek 实测正文 223–398 字，篇幅是软约束。
+- **状态**：旁注挂在入口所在轮（`turn.asides`，可以不是最后一轮）；概念入口不在某一轮里时挂在讲它的那一轮，没讲过则挂在最新一轮；同一轮同一概念复用已有旁注。字段 `{ id, anchor:{conceptId?|quote?}, messages:[{role,text}], status, createdAt }`，状态 streaming / completed / cancelled / timeout / failed / interrupted。reducer 动作 `ASIDE_STARTED`（新建、追问或重试）/ `ASIDE_DELTA` / `ASIDE_FINISHED` 按 `asideId` + 本次调用 `runId` 守卫，迟到片段丢弃；流式文本在 `pending`，只有成功收尾才记为一条回答。一个旁注最多问 6 次，一轮最多 20 条。旁路调用与主运行各有取消信号，主运行进行中也可用；打开历史、新会话、卸载时中止。
+- **隔离**：`buildModelContext` 不读旁注；浮窗里的问答不算学生原话。“加进主线”（`ASIDE_REQUESTED_IN_MAIN`）新开一轮，来源 `aside_request`，消息“请讲讲「概念名」。”或“请讲讲这段：「片段」”，学生在浮窗里写过追问时附“我的问题：…”并把这句存为 `requestText`（算原话）；首问与选中片段是程序生成或原文，不算。待答题暂缓，主运行进行中不可用。
+- **存储与导出**：`historyStore` 白名单保留 `asides`（运行中的存为 `interrupted`，`pending`、`runId`、状态码不入库）与来源 `aside_request`；保存签名覆盖所有轮的旁注结束态与条数，流式片段不触发保存。TXT 在该轮末尾以“旁注 · 我 / 旁注 · 问知轩”列出问答。旧代码读新会话会丢弃旁注、把 `aside_request` 当 `input`，见 [ADR-007](../decisions/ADR-007-concept-asides-quiz-review.md)。
 
 ### 公式渲染（2026-11-25）
 

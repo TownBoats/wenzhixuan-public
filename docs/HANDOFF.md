@@ -1,6 +1,6 @@
 # 当前交接
 
-更新时间：2026-11-29。分支 `dev`；`1fae9f7`（教学一期）已推送 dev 与 main。二期提交 `5aaae13`…`2dbf98d`（10 个）只在本地 dev，未推送。
+更新时间：2026-11-30。分支 `dev`；`1fae9f7`（教学一期）已推送 dev 与 main。二期提交 `5aaae13`…`2dbf98d`、三期规划 `0a460d1` 与 V1 提交只在本地 dev，未推送。
 推送状态与哈希以 Git 为准。
 
 ## 1. 当前状态
@@ -9,20 +9,23 @@
 - 宽屏为“书脊”布局：讲解在左，学习路径兼作分界，右侧题卡就地作答；整页一个滚动区。窄屏为“讲解 / 问题”两个标签，复用同一题卡。
 - 教学方式存为会话与轮次的可选字段 `teachingStyle`（ADR-006），不新增存储键、不升 schemaVersion；旧代码读新会话按追问续聊。
 - 历史可导出 TXT，设置可做完整 JSON 备份与合并导入；上下文占用为输入框内圆环。
+- 概念浮窗（三期 V1，已验收）：概念链接、路径节点、计划行、选中文字四个入口打开同一浮窗，旁路调用流式讲解，存为该轮旁注，不进主上下文；可“加进主线”。
 - 学习链路已于 2026-11-03 撤销，只兼容备份残留数据。
 - 细节与边界见 [现行业务与架构](knowledge/agent-upgrade.md)。
 
 ## 2. 当前任务与下一动作
 
 - 总规划与任务进度看 [ROADMAP](ROADMAP.md)；本页只记当前快照。新会话按 ROADMAP §1 的流程接续。
-- 当前任务：[教学三期契约](tasks/teaching-phase3/README.md)，主题“概念与复盘”，拆为 V1–V6（概念展开与针对讲解合为“概念浮窗”）。E1–E11 已于 2026-11-29 决定（E5 按提议）；[任务与判据](tasks/teaching-phase3/TASKS.md) 与 [ADR-007](decisions/ADR-007-concept-asides-quiz-review.md)（提议）已写。规划文档已提交，尚未写代码。
+- 当前任务：[教学三期契约](tasks/teaching-phase3/README.md)，主题“概念与复盘”，拆为 V1–V6（概念展开与针对讲解合为“概念浮窗”）。E1–E11 已于 2026-11-29 决定（E5 按提议）；[任务与判据](tasks/teaching-phase3/TASKS.md) 与 [ADR-007](decisions/ADR-007-concept-asides-quiz-review.md)（提议）已写，规划已提交（`0a460d1`）。V1 已实现，自动、浏览器与真实端点探针均已跑，见 [V1 记录](tasks/teaching-phase3/v1-2026-11-29.md)；试用发现正文几乎没有概念链接，11-30 改主线指令（每轮首次提到计划概念即链）并复跑：教学评估有正文轮 17/27 带链接、计划外 0，其他指标与二期同水平。用户 2026-11-30 验收通过，已提交（提交号见 ROADMAP §4）。
 - 二期已全部完成并提交（U1–U6、D9，`5aaae13`…`5666784`），见 [二期契约](tasks/teaching-phase2/README.md)、[二期评估](tasks/teaching-phase2/evaluation-2026-11-27.md)。评估遗留：第 2 项“继续”推进（`c05a79d`）、第 3 项改为模型学生评估（`9defb08`，[记录](tasks/teaching-phase2/student-model-2026-11-29.md)）、第 4 项概念 id 不进正文（`2dbf98d`）均已验收；第 1 项无正文轮次用户决定暂不处理。
 - 一期（T1–T6）已全部验收发布，见 [一期契约](tasks/teaching-phase1/README.md)，分期规划在其 §7。
 - 工作区另有用户本地改动 `BrandLogo.jsx`、`DesignPreview.jsx`，不属于任何任务提交范围。
 
-下一动作：开工 V1（旁路调用服务 + 概念浮窗），真实端点探针前向用户要凭据。推送、合并与发布只按用户明确要求。
+下一动作：开工 V2（小测）：按 [TASKS](tasks/teaching-phase3/TASKS.md) V2 实现，结构化调用复用 `generateStructured`（`normalize` 必须校验类型）；任务提交不含 `BrandLogo.jsx`、`DesignPreview.jsx`。推送、合并与发布只按用户明确要求。
 
 ## 3. 验证证据
+
+V1（11-29，`0a460d1` + 工作区）：单元测试 335/335、`session-loop` 17/17、改动文件 eslint、`vite build`；浏览器模拟接口五档各 23/23；DeepSeek `deepseek-flash` 浮窗探针 5/5（收紧指令后正文 223–398 字，无反问、无概念 id、不进主线上下文）。
 
 U6（11-27 提交）：单元测试 305/305、`session-loop` 17/17、eslint、`vite build`；浏览器五档整体流程各 15/15、宽屏 49/49、窄屏 24/24；真实模型 A 组 30/30、B 组 18/18。
 2026-11-25 二期开工基线（`1fae9f7`，仅文档有改动，Windows / Node v22.22.1）：单元测试 286/286、`session-loop` 17/17；未跑 eslint、构建、浏览器或真实模型。
@@ -66,7 +69,7 @@ B-04 的 MutationObserver 错误：`src` 中无此调用，来源仍未定位；
 - [文档导航](README.md)、[Harness 方法](harness/README.md)
 - [现行业务与架构](knowledge/agent-upgrade.md)、[阶段总结](knowledge/agent-upgrade-summary.md)
 - [ADR-002：完整文件备份](decisions/ADR-002-data-backup.md)
-- [ADR-007：旁注、小测与复盘](decisions/ADR-007-concept-asides-quiz-review.md)（提议）
+- [ADR-007：旁注、小测与复盘](decisions/ADR-007-concept-asides-quiz-review.md)（提议）、[V1 记录](tasks/teaching-phase3/v1-2026-11-29.md)
 - [ADR-003：教学状态与引用](decisions/ADR-003-teaching-state.md)、[ADR-004：直接引导](decisions/ADR-004-direct-guidance.md)（提议）、[ADR-005：重试作废旧题](decisions/ADR-005-retry-supersedes-questions.md)、[ADR-006：教学方式字段](decisions/ADR-006-teaching-style.md)
 - [改动点整理（2026-11-24）](tasks/improvement-points-2026-11-24.md)
 - [测试保活与上下文实测验证](tasks/context-usage-2026-11-21.md)

@@ -55,14 +55,25 @@ function lastTurnSignature(turn) {
 }
 
 /**
- * 保存签名：会话 id + 教学方式 + 轮数 + 最后一轮的结构签名。
+ * 旁注签名：可挂在任何一轮上，所以要看全部轮次。
+ * 只计结束态与问答条数，流式片段不计（旁注只存最终文本）。
+ */
+function asideSignature(turns) {
+  return turns
+    .flatMap((turn) => (Array.isArray(turn?.asides) ? turn.asides : []))
+    .map((aside) => `${aside?.id ?? ''}:${aside?.status ?? ''}:${aside?.messages?.length ?? 0}`)
+    .join(',');
+}
+
+/**
+ * 保存签名：会话 id + 教学方式 + 轮数 + 最后一轮的结构签名 + 旁注签名。
  *
- * 只取最后一轮是因为四个保存点（发送 / 工具完成 / 作答提交 / 运行结束）都作用在最后一轮；
- * 已收尾的轮次不会再变，前面几轮不必参与比较。
+ * 主线的四个保存点（发送 / 工具完成 / 作答提交 / 运行结束）都作用在最后一轮；
+ * 旁注可以写在旧轮上，单独计入。
  */
 export function buildSaveSignature(conversationId, turns, teachingStyle) {
   const list = Array.isArray(turns) ? turns : [];
-  return [conversationId ?? '', teachingStyle ?? '', list.length, lastTurnSignature(list[list.length - 1])].join('§');
+  return [conversationId ?? '', teachingStyle ?? '', list.length, lastTurnSignature(list[list.length - 1]), asideSignature(list)].join('§');
 }
 
 /**

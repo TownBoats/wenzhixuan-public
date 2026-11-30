@@ -10,6 +10,7 @@
 
 import { PLAN_TOOL_NAME, planFromMessages, planFromToolOutput } from '../agent/learningPlan.js';
 import { STYLE_DIRECT } from '../agent/modes.js';
+import { buildAsideMaterial, buildAsideMessages } from '../agent/services/conceptAside.js';
 import { figureFromToolOutput, sanitizeRefs } from '../agent/references.js';
 import { sanitizeTokenUsage } from './tokenUsage.js';
 
@@ -53,6 +54,90 @@ function supersedeQuestion(question) {
 
 /** 「继续」的固定文案，不算学生原话。 */
 export const CONTINUE_TEXT = '请继续讲下一步。';
+
+/**
+ * 旁注（概念浮窗）的状态。`interrupted` 只在恢复历史时出现。
+ * 旁注挂在入口所在的轮次上（`turn.asides`），不进模型上下文。
+ */
+export const ASIDE_STATUS = Object.freeze({
+  STREAMING: 'streaming',
+  COMPLETED: 'completed',
+  CANCELLED: 'cancelled',
+  TIMEOUT: 'timeout',
+  FAILED: 'failed',
+  INTERRUPTED: 'interrupted',
+});
+
+/** 一个旁注里学生最多问几次（含首问）。 */
+export const ASIDE_MAX_QUESTIONS = 6;
+
+/** 一轮最多保留的旁注数；超出时最早的已结束旁注让位。 */
+export const ASIDE_MAX_PER_TURN = 20;
+
+const ASIDE_END_STATUSES = new Set([
+  ASIDE_STATUS.COMPLETED,
+  ASIDE_STATUS.CANCELLED,
+  ASIDE_STATUS.TIMEOUT,
+  ASIDE_STATUS.FAILED,
+  ASIDE_STATUS.INTERRUPTED,
+]);
+const ASIDE_CONCEPT_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/i;
+const ASIDE_QUOTE_MAX = 300;
+
+/** 旁注锚点：概念 id 或选中的片段，至少一个；不合法返回 null。 */
+export function normalizeAsideAnchor(anchor) {
+  if (!anchor || typeof anchor !== 'object') return null;
+  const conceptId = typeof anchor.conceptId === 'string' && ASIDE_CONCEPT_RE.test(anchor.conceptId) ? anchor.conceptId : '';
+  const quote = [...stripGate(anchor.quote).replace(/\s+/g, ' ').trim()].slice(0, ASIDE_QUOTE_MAX).join('');
+  if (!conceptId && !quote) return null;
+  return { ...(conceptId ? { conceptId } : {}), ...(quote ? { quote } : {}) };
+}
+
+/**
+ * 浮窗的首问（程序生成，不算学生原话）：概念问名字，片段问这段话。
+ * @param {{ conceptId?: string, quote?: string }} anchor
+ * @param {string} [conceptName]
+ */
+export function asideQuestion(anchor, conceptName) {
+  const name = stripGate(conceptName).trim();
+  if (anchor?.conceptId && name) return `请讲讲「${name}」。`;
+  const quote = normalizeAsideAnchor(anchor)?.quote;
+  return quote ? `请解释这段：「${quote}」` : '';
+}
+
+/**
+ * 「加进主线」发给导师的消息与学生原话。
+ * 学生在浮窗里自己写过追问时，附上最近一条，并把它作为 `requestText`。
+ * @returns {{ text: string, requestText: string }}
+ */
+export function asideMainRequest(aside, conceptName) {
+  const name = stripGate(conceptName).trim();
+  const quote = aside?.anchor?.quote;
+  // 导师看不到浮窗里的问答，消息只说要讲什么
+  const lead = aside?.anchor?.conceptId && name ? `请讲讲「${name}」。` : quote ? `请讲讲这段：「${quote}」` : '';
+  const asked = (Array.isArray(aside?.messages) ? aside.messages : []).filter((item) => item?.role === 'user').slice(1);
+  const requestText = stripGate(asked.at(-1)?.text).trim();
+  return { text: [lead, requestText ? `我的问题：${requestText}` : ''].filter(Boolean).join('\n'), requestText };
+}
+
+/** 已保存的旁注：只留结束态与问答；运行中的降为中断，丢掉流式中间态。 */
+export function restoreAside(aside) {
+  if (!aside || typeof aside !== 'object' || typeof aside.id !== 'string' || !aside.id) return null;
+  const anchor = normalizeAsideAnchor(aside.anchor);
+  if (!anchor) return null;
+  const messages = (Array.isArray(aside.messages) ? aside.messages : [])
+    .filter((item) => (item?.role === 'user' || item?.role === 'assistant') && stripGate(item.text).trim())
+    .map((item) => ({ role: item.role, text: stripGate(item.text).trim() }));
+  if (messages.length === 0 || messages[0].role !== 'user') return null;
+  const status = ASIDE_END_STATUSES.has(aside.status) ? aside.status : ASIDE_STATUS.INTERRUPTED;
+  return {
+    id: aside.id,
+    anchor,
+    messages,
+    status,
+    createdAt: Number.isFinite(aside.createdAt) && aside.createdAt > 0 ? aside.createdAt : 0,
+  };
+}
 
 /** 教学方式只存 `direct`；缺失或未知即追问，此时不带字段。 */
 export function teachingStyleField(value) {
@@ -632,6 +717,124 @@ export function continueMessage(turns) {
   return next ? `${CONTINUE_TEXT}按计划，下一个没讲过的概念是「${next.name}」。` : CONTINUE_TEXT;
 }
 
+/**
+ * 「加进主线」：把浮窗里问的内容作为一轮发到主对话。
+ * `text` 是发给导师的消息；`requestText` 只在学生自己在浮窗里写过问题时才有，算学生原话。
+ */
+function requestAsideInMain(state, action) {
+  const text = stripGate(action.text ?? '').trim();
+  if (!text) return state;
+  const request = stripGate(action.requestText ?? '').trim();
+  return startRequestTurn(state, action, text, { source: 'aside_request', ...(request ? { requestText: request } : {}) });
+}
+
+// ────────────────────────────── 旁注 ──────────────────────────────
+
+/** 替换指定轮次（可以不是最后一轮）；找不到返回原状态。 */
+function updateTurnById(state, turnId, update) {
+  const index = state.turns.findIndex((turn) => turn?.id === turnId);
+  if (!turnId || index < 0) return state;
+  const next = update(state.turns[index]);
+  if (!next || next === state.turns[index]) return state;
+  const turns = [...state.turns];
+  turns[index] = next;
+  return { ...state, turns };
+}
+
+function updateAside(state, action, update) {
+  return updateTurnById(state, action.turnId, (turn) => {
+    const asides = Array.isArray(turn.asides) ? turn.asides : [];
+    const index = asides.findIndex((aside) => aside.id === action.asideId);
+    if (index < 0) return turn;
+    const next = update(asides[index]);
+    if (!next || next === asides[index]) return turn;
+    const list = [...asides];
+    list[index] = next;
+    return { ...turn, asides: list };
+  });
+}
+
+/**
+ * 开始一次旁路讲解：新建旁注（带锚点与首问），或在已有旁注里追问、重试。
+ * 同一个旁注同时只有一次调用；追问次数有上限；重试只在最后一条是没得到回答的提问时可用。
+ */
+function startAside(state, action) {
+  if (!action.asideId || !action.runId) return state;
+  const question = stripGate(action.question ?? '').trim();
+
+  const target = state.turns.find((turn) => turn?.id === action.turnId);
+  const exists = target && (target.asides ?? []).some((aside) => aside.id === action.asideId);
+  if (target && !exists) {
+    const anchor = normalizeAsideAnchor(action.anchor);
+    if (!anchor || !question) return state;
+    return updateTurnById(state, action.turnId, (turn) => {
+      const created = {
+        id: action.asideId,
+        anchor,
+        messages: [{ role: 'user', text: question }],
+        status: ASIDE_STATUS.STREAMING,
+        runId: action.runId,
+        pending: '',
+        createdAt: Number.isFinite(action.createdAt) ? action.createdAt : 0,
+      };
+      let asides = [...(turn.asides ?? []), created];
+      if (asides.length > ASIDE_MAX_PER_TURN) {
+        const drop = asides.findIndex((aside) => aside.status !== ASIDE_STATUS.STREAMING);
+        asides = asides.filter((_, index) => index !== drop);
+      }
+      return { ...turn, asides };
+    });
+  }
+
+  return updateAside(state, action, (aside) => {
+    if (aside.status === ASIDE_STATUS.STREAMING) return aside;
+    const last = aside.messages.at(-1);
+    let messages = aside.messages;
+    if (question) {
+      if (last?.role !== 'assistant') return aside;
+      if (aside.messages.filter((item) => item.role === 'user').length >= ASIDE_MAX_QUESTIONS) return aside;
+      messages = [...messages, { role: 'user', text: question }];
+    } else if (last?.role !== 'user') {
+      return aside;
+    }
+    const rest = { ...aside };
+    delete rest.detail;
+    return { ...rest, messages, status: ASIDE_STATUS.STREAMING, runId: action.runId, pending: '' };
+  });
+}
+
+/** 旁注事件守卫：同一次调用、且仍在进行中；迟到片段原样丢弃。 */
+const isLiveAside = (aside, action) =>
+  aside.status === ASIDE_STATUS.STREAMING && Boolean(action.runId) && aside.runId === action.runId;
+
+function appendAsideDelta(state, action) {
+  const delta = stripGate(action.delta);
+  if (!delta) return state;
+  return updateAside(state, action, (aside) =>
+    isLiveAside(aside, action) ? { ...aside, pending: (aside.pending ?? '') + delta } : aside,
+  );
+}
+
+const ASIDE_REASONS = new Set([ASIDE_STATUS.CANCELLED, ASIDE_STATUS.TIMEOUT, ASIDE_STATUS.FAILED]);
+
+/** 收尾：成功时把最终文本记为一条回答；取消、超时、失败只改状态，丢掉流式中间态。 */
+function finishAside(state, action) {
+  return updateAside(state, action, (aside) => {
+    if (!isLiveAside(aside, action)) return aside;
+    const rest = { ...aside };
+    delete rest.pending;
+    if (action.reason === ASIDE_STATUS.COMPLETED) {
+      const text = stripGate(action.text ?? aside.pending ?? '').trim();
+      if (text) return { ...rest, messages: [...aside.messages, { role: 'assistant', text }], status: ASIDE_STATUS.COMPLETED };
+      return { ...rest, status: ASIDE_STATUS.FAILED };
+    }
+    const status = ASIDE_REASONS.has(action.reason) ? action.reason : ASIDE_STATUS.FAILED;
+    // 失败只留状态码供界面显示（不入库，不带响应体）
+    const detail = status === ASIDE_STATUS.FAILED && /^HTTP \d{3}$/.test(action.detail ?? '') ? { detail: action.detail } : {};
+    return { ...rest, status, ...detail };
+  });
+}
+
 /** 「继续」：只在直接教学下可用。 */
 function continueTeaching(state, action) {
   if (state.teachingStyle !== STYLE_DIRECT) return state;
@@ -706,6 +909,12 @@ function startAnswerTurn(state, answeredTurn, action) {
   };
 }
 
+/** 恢复历史里的旁注；没有时不带字段（旧会话保持原形状）。 */
+function restoredAsides(value) {
+  const asides = (Array.isArray(value) ? value : []).map(restoreAside).filter(Boolean);
+  return asides.length > 0 ? { asides } : {};
+}
+
 // ────────────────────────────── 状态转换入口 ──────────────────────────────
 
 /**
@@ -762,6 +971,16 @@ export function reduceSession(state, action) {
 
     case 'CONTINUE_TEACHING':
       return continueTeaching(state, action);
+
+    // ── 旁注（概念浮窗）：可在任何轮次上进行，不影响主运行 ──
+    case 'ASIDE_STARTED':
+      return startAside(state, action);
+    case 'ASIDE_DELTA':
+      return appendAsideDelta(state, action);
+    case 'ASIDE_FINISHED':
+      return finishAside(state, action);
+    case 'ASIDE_REQUESTED_IN_MAIN':
+      return requestAsideInMain(state, action);
 
     /** 切换教学方式：任何时候可用，只影响之后新建的轮次。 */
     case 'CHANGE_TEACHING_STYLE': {
@@ -844,6 +1063,7 @@ export function reduceSession(state, action) {
             errorKind: typeof turn?.errorKind === 'string' ? turn.errorKind : null,
             contextUsage: sanitizeTokenUsage(turn?.contextUsage),
             usageModel: typeof turn?.usageModel === 'string' ? turn.usageModel : null,
+            ...restoredAsides(turn?.asides),
           };
         }),
       };
@@ -1039,20 +1259,39 @@ export function projectTurns(turns) {
       })),
       error: turn.error ?? null,
       errorKind: turn.errorKind ?? null,
+      asides: (Array.isArray(turn.asides) ? turn.asides : []).map((aside) => ({
+        id: aside.id,
+        anchor: aside.anchor,
+        messages: aside.messages,
+        status: aside.status,
+        pending: aside.status === ASIDE_STATUS.STREAMING ? (aside.pending ?? '') : '',
+        detail: aside.detail ?? null,
+      })),
     };
   });
 }
 
 /**
- * 学生自己写的原文：自由输入、计划调整要求、手动作答。
- * 点选的候选答案由副模型生成，不算学生原话。
+ * 一轮讲解的正文（浮窗材料用）：只取该轮最近一次运行的正文；没有则取全部正文。
+ * 工具卡、推理不在其中。
+ */
+export function turnLectureText(turn) {
+  const texts = (Array.isArray(turn?.parts) ? turn.parts : []).filter((part) => part?.type === 'text');
+  const latest = texts.filter((part) => part.runId === turn.runId);
+  return stripGate((latest.length > 0 ? latest : texts).map((part) => part.text ?? '').join('')).trim();
+}
+
+/**
+ * 学生自己写的原文：自由输入、计划调整要求、手动作答、「加进主线」时在浮窗里写的问题。
+ * 点选的候选答案由副模型生成，不算学生原话；浮窗里的问答本身也不算。
  */
 export function collectStudentTexts(turns) {
   const texts = [];
   for (const turn of Array.isArray(turns) ? turns : []) {
     const message = turn?.userMessage;
     if (message?.source === 'input') texts.push(message.text);
-    if (message?.source === 'plan_request') texts.push(message.requestText);
+    // 计划调整、「加进主线」只认学生自己写的那部分
+    if (message?.source === 'plan_request' || message?.source === 'aside_request') texts.push(message.requestText);
     for (const question of Array.isArray(turn?.questions) ? turn.questions : []) {
       if (question?.state === QUESTION_STATE.ANSWERED && !question.selectedLevel) texts.push(question.answer);
     }
@@ -1124,6 +1363,32 @@ export function projectReferences(turns) {
     references.set(ref, { ref, kind: 'concept', title: concept.name, anchor: turnAnchor(turn.id) });
   }
   return references;
+}
+
+/**
+ * 某条旁注发给模型的消息：计划目标与约定、所问概念（名称、前置）、选中片段、所在轮的讲解与题目，
+ * 再加浮窗内的问答。概念的讲解取它成为当前概念的那一轮；没讲过时取旁注所在轮。
+ * 主对话的上下文不经过这里。
+ */
+export function buildAsideRequest(turns, turnId, asideId) {
+  const list = Array.isArray(turns) ? turns : [];
+  const turn = list.find((item) => item?.id === turnId);
+  const aside = turn?.asides?.find((item) => item.id === asideId);
+  if (!aside) return [];
+  const plan = projectLearningPlan(list);
+  const conceptId = aside.anchor?.conceptId;
+  const concept = conceptId ? plan?.concepts.find((item) => item.id === conceptId) : null;
+  const names = new Map((plan?.concepts ?? []).map((item) => [item.id, item.name]));
+  const anchor = conceptId ? projectReferences(list).get(`concept:${conceptId}`)?.anchor : null;
+  const source = (anchor && list.find((item) => turnAnchor(item.id) === anchor)) || turn;
+  const questions = (source.questions ?? []).map((question) => stripGate(question.text)).filter(Boolean);
+  const material = buildAsideMaterial({
+    plan,
+    concept: concept ? { name: concept.name, requires: concept.requires.map((id) => names.get(id) ?? id) } : null,
+    quote: aside.anchor?.quote,
+    turnText: [turnLectureText(source), ...questions].filter(Boolean).join('\n\n'),
+  });
+  return buildAsideMessages({ material, messages: aside.messages });
 }
 
 /**
