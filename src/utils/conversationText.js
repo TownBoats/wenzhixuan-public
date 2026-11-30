@@ -1,5 +1,6 @@
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { quizQuestionText, restoreQuiz } from './conversationState.js';
 
 const blockTags = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre', 'blockquote', 'ul', 'ol', 'table']);
 
@@ -67,7 +68,7 @@ function readableLegacyContent(content) {
 }
 
 /** A reading projection of dialogue and ready diagram sources, without configuration or protocol metadata. */
-export function formatConversationText(record, { user = '我', assistant = '问知轩', skipped = '跳过', explain = '请直接讲解', deferred = '暂未作答', goOn = '继续', aside = '旁注', untitled = '对话记录' } = {}) {
+export function formatConversationText(record, { user = '我', assistant = '问知轩', skipped = '跳过', explain = '请直接讲解', deferred = '暂未作答', goOn = '继续', aside = '旁注', quiz = '小测', untitled = '对话记录' } = {}) {
   const blocks = [];
   const say = (role, value) => {
     const text = plainText(value);
@@ -117,6 +118,14 @@ export function formatConversationText(record, { user = '我', assistant = '问�
         }
       }
     });
+    // 交过卷的小测列在最后：每题的题干、选项、所选、正确答案与解析
+    for (const item of (Array.isArray(record?.quizzes) ? record.quizzes : []).map(restoreQuiz)) {
+      if (!item?.results) continue;
+      item.questions.forEach((question, index) => {
+        const mark = item.answers[index] === question.answerIndex ? '✓' : '✗';
+        say(`${quiz} ${index + 1}/${item.questions.length} ${mark}`, quizQuestionText(item, question.id));
+      });
+    }
   } else {
     // Old UI messages contain actual selected answers; model-only summaries duplicate them.
     const messages = Array.isArray(record?.uiMessages) && record.uiMessages.length ? record.uiMessages : record?.messages ?? [];

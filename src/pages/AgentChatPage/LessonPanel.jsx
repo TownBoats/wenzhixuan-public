@@ -28,6 +28,7 @@ function LessonPanel({
   onRequestChange,
   canContinue,
   onContinue,
+  quizEntry,
   latestTurn,
   pickedTurn,
   pickedNumber,
@@ -96,6 +97,7 @@ function LessonPanel({
           onRequestChange={onRequestChange}
           canContinue={canContinue}
           onContinue={onContinue}
+          quizEntry={quizEntry}
         />
       )}
 
@@ -152,6 +154,8 @@ LessonPanel.propTypes = {
   onRequestChange: PropTypes.func.isRequired,
   canContinue: PropTypes.bool.isRequired,
   onContinue: PropTypes.func.isRequired,
+  /** 小测入口（页面渲染好的元素），显示在学习路径展开区 */
+  quizEntry: PropTypes.node,
   latestTurn: PropTypes.object,
   /** 正在查看的旧轮；空表示最新一轮 */
   pickedTurn: PropTypes.object,

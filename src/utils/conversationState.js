@@ -10,6 +10,7 @@
 
 import { PLAN_TOOL_NAME, planFromMessages, planFromToolOutput } from '../agent/learningPlan.js';
 import { STYLE_DIRECT } from '../agent/modes.js';
+import { applyQuizResults, gradeQuiz, QUIZ_KEEP, quizConclusion, quizEvidenceText, restoreQuizQuestions } from '../agent/quiz.js';
 import { buildAsideMaterial, buildAsideMessages } from '../agent/services/conceptAside.js';
 import { figureFromToolOutput, sanitizeRefs } from '../agent/references.js';
 import { sanitizeTokenUsage } from './tokenUsage.js';
@@ -83,14 +84,19 @@ const ASIDE_END_STATUSES = new Set([
 ]);
 const ASIDE_CONCEPT_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/i;
 const ASIDE_QUOTE_MAX = 300;
+const ASIDE_QUIZ_MAX = 1500;
 
-/** 旁注锚点：概念 id 或选中的片段，至少一个；不合法返回 null。 */
+/**
+ * 旁注锚点：概念 id、选中的片段或答错的小测题（程序整理的题干、选项、所选与解析），至少一个；
+ * 不合法返回 null。
+ */
 export function normalizeAsideAnchor(anchor) {
   if (!anchor || typeof anchor !== 'object') return null;
   const conceptId = typeof anchor.conceptId === 'string' && ASIDE_CONCEPT_RE.test(anchor.conceptId) ? anchor.conceptId : '';
   const quote = [...stripGate(anchor.quote).replace(/\s+/g, ' ').trim()].slice(0, ASIDE_QUOTE_MAX).join('');
-  if (!conceptId && !quote) return null;
-  return { ...(conceptId ? { conceptId } : {}), ...(quote ? { quote } : {}) };
+  const quiz = [...stripGate(anchor.quiz).trim()].slice(0, ASIDE_QUIZ_MAX).join('');
+  if (!conceptId && !quote && !quiz) return null;
+  return { ...(conceptId ? { conceptId } : {}), ...(quote ? { quote } : {}), ...(quiz ? { quiz } : {}) };
 }
 
 /**
@@ -100,6 +106,7 @@ export function normalizeAsideAnchor(anchor) {
  */
 export function asideQuestion(anchor, conceptName) {
   const name = stripGate(conceptName).trim();
+  if (normalizeAsideAnchor(anchor)?.quiz) return '这道小测题我答错了，请讲讲为什么。';
   if (anchor?.conceptId && name) return `请讲讲「${name}」。`;
   const quote = normalizeAsideAnchor(anchor)?.quote;
   return quote ? `请解释这段：「${quote}」` : '';
@@ -113,8 +120,15 @@ export function asideQuestion(anchor, conceptName) {
 export function asideMainRequest(aside, conceptName) {
   const name = stripGate(conceptName).trim();
   const quote = aside?.anchor?.quote;
+  const quiz = aside?.anchor?.quiz;
   // 导师看不到浮窗里的问答，消息只说要讲什么
-  const lead = aside?.anchor?.conceptId && name ? `请讲讲「${name}」。` : quote ? `请讲讲这段：「${quote}」` : '';
+  const lead = quiz
+    ? `这道小测题我答错了，请讲讲：\n${quiz}`
+    : aside?.anchor?.conceptId && name
+      ? `请讲讲「${name}」。`
+      : quote
+        ? `请讲讲这段：「${quote}」`
+        : '';
   const asked = (Array.isArray(aside?.messages) ? aside.messages : []).filter((item) => item?.role === 'user').slice(1);
   const requestText = stripGate(asked.at(-1)?.text).trim();
   return { text: [lead, requestText ? `我的问题：${requestText}` : ''].filter(Boolean).join('\n'), requestText };
@@ -137,6 +151,157 @@ export function restoreAside(aside) {
     status,
     createdAt: Number.isFinite(aside.createdAt) && aside.createdAt > 0 ? aside.createdAt : 0,
   };
+}
+
+// ────────────────────────────── 小测 ──────────────────────────────
+
+const OPTION_LETTERS = 'ABCD';
+
+/**
+ * 已保存的小测：题目逐题校验；作答与结果只在提交过且与题目对得上时保留。
+ * `{ id, createdAt, questions, answers?, results?, submittedAt?, afterTurnId?, reportedTurnId? }`
+ */
+export function restoreQuiz(quiz) {
+  if (!quiz || typeof quiz !== 'object' || typeof quiz.id !== 'string' || !quiz.id) return null;
+  const questions = restoreQuizQuestions(quiz.questions);
+  if (questions.length < 2) return null;
+  const base = {
+    id: quiz.id,
+    createdAt: Number.isFinite(quiz.createdAt) && quiz.createdAt > 0 ? quiz.createdAt : 0,
+    questions,
+  };
+  const answers = Array.isArray(quiz.answers) ? quiz.answers : [];
+  const submitted =
+    Number.isFinite(quiz.submittedAt) &&
+    quiz.submittedAt > 0 &&
+    answers.length === questions.length &&
+    answers.every((value, index) => Number.isInteger(value) && value >= 0 && value < questions[index].options.length);
+  if (!submitted) return base;
+  return {
+    ...base,
+    answers: [...answers],
+    // 结果由题目与作答重新算出，不信任存储里的
+    results: gradeQuiz(questions, answers),
+    submittedAt: quiz.submittedAt,
+    afterTurnId: typeof quiz.afterTurnId === 'string' && quiz.afterTurnId ? quiz.afterTurnId : null,
+    ...(typeof quiz.reportedTurnId === 'string' && quiz.reportedTurnId ? { reportedTurnId: quiz.reportedTurnId } : {}),
+  };
+}
+
+/** 会话的小测列表（缺省即没有）。 */
+const quizzesOf = (state) => (Array.isArray(state?.quizzes) ? state.quizzes : []);
+const isSubmitted = (quiz) => Array.isArray(quiz?.results) && Number.isFinite(quiz?.submittedAt);
+
+/** 只有非空时才带 `quizzes` 字段，旧会话保持原样。 */
+function withQuizzes(state, quizzes) {
+  const rest = { ...state };
+  delete rest.quizzes;
+  return quizzes.length > 0 ? { ...rest, quizzes } : rest;
+}
+
+/** 新出的一组题：同时只留一份没交的；总数超过上限时最早的让位。 */
+function createQuiz(state, action) {
+  const quiz = restoreQuiz({ id: action.quizId, createdAt: action.createdAt, questions: action.questions });
+  if (!quiz || quizzesOf(state).some((item) => item.id === quiz.id)) return state;
+  const kept = quizzesOf(state).filter(isSubmitted);
+  return withQuizzes(state, [...kept, quiz].slice(-QUIZ_KEEP));
+}
+
+/** 交卷：全部作答才收；记下交卷时的最新一轮，结果叠加在此轮及之后的计划快照上。 */
+function submitQuiz(state, action) {
+  const quizzes = quizzesOf(state);
+  const index = quizzes.findIndex((item) => item.id === action.quizId);
+  const quiz = quizzes[index];
+  if (!quiz || isSubmitted(quiz)) return state;
+  const restored = restoreQuiz({
+    ...quiz,
+    answers: action.answers,
+    submittedAt: action.submittedAt,
+    afterTurnId: currentTurn(state)?.id ?? null,
+  });
+  if (!isSubmitted(restored)) return state;
+  return withQuizzes(state, quizzes.map((item, at) => (at === index ? restored : item)));
+}
+
+/** 一道小测题的文字版（给导师或浮窗）：题干、选项、学生所选、正确答案与解析。 */
+export function quizQuestionText(quiz, questionId) {
+  const index = (quiz?.questions ?? []).findIndex((item) => item.id === questionId);
+  const question = quiz?.questions?.[index];
+  if (!question) return '';
+  const letter = (at) => OPTION_LETTERS[at] ?? String(at + 1);
+  const picked = quiz.answers?.[index];
+  return [
+    `题目：${question.text}`,
+    ...question.options.map((option, at) => `${letter(at)}. ${option}`),
+    Number.isInteger(picked) ? `我选的是：${letter(picked)}. ${question.options[picked]}` : '',
+    `正确答案：${letter(question.answerIndex)}. ${question.options[question.answerIndex]}`,
+    `解析：${question.explanation}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** 「交给导师」：答错的题作为一轮发到主对话（程序整理的文字，不算学生原话）。 */
+function quizFollowup(state, action) {
+  const quiz = quizzesOf(state).find((item) => item.id === action.quizId);
+  if (!isSubmitted(quiz)) return state;
+  const text = quizQuestionText(quiz, action.questionId);
+  if (!text) return state;
+  return startRequestTurn(state, action, `小测里这道题我答错了，请给我讲讲：\n${text}`, { source: 'quiz_followup' });
+}
+
+/**
+ * 还没告知导师的小测：已交卷，且没有附在一条会进上下文的消息上
+ * （附过的那一轮失败、取消或已不存在时，要再附一次）。
+ */
+function unreportedQuizzes(state) {
+  const turns = new Map(state.turns.map((turn) => [turn.id, turn]));
+  return quizzesOf(state).filter((quiz) => {
+    if (!isSubmitted(quiz)) return false;
+    const reported = quiz.reportedTurnId ? turns.get(quiz.reportedTurnId) : null;
+    return !reported || !(CONTEXT_ELIGIBLE_STATUSES.has(reported.status) || reported.status === TURN_STATUS.STREAMING);
+  });
+}
+
+/**
+ * 新开一轮时附上小测结论句（`userMessage.quizNote`，程序生成，不算学生原话），
+ * 并记下附在哪一轮。只在本次动作新建了轮次时生效。
+ */
+function attachQuizNote(previous, next) {
+  if (next === previous || !Array.isArray(next?.turns)) return next;
+  const turn = currentTurn(next);
+  if (!turn || turn.status !== TURN_STATUS.STREAMING || previous.turns.some((item) => item.id === turn.id)) return next;
+  const pending = unreportedQuizzes(next);
+  if (pending.length === 0) return next;
+  const plan = projectLearningPlan(next.turns, quizzesOf(next));
+  const names = new Map((plan?.concepts ?? []).map((concept) => [concept.id, concept.name]));
+  const note = quizConclusion(pending, names, plan);
+  if (!note) return next;
+  const ids = new Set(pending.map((quiz) => quiz.id));
+  return withQuizzes(
+    replaceLastTurn(next, { ...turn, userMessage: { ...turn.userMessage, quizNote: note } }),
+    quizzesOf(next).map((quiz) => (ids.has(quiz.id) ? { ...quiz, reportedTurnId: turn.id } : quiz)),
+  );
+}
+
+/** 一轮发给模型的用户消息：学生消息 + 程序附上的小测结论句。 */
+export function turnUserContent(turn) {
+  const text = stripGate(turn?.userMessage?.text ?? '').trim();
+  const note = stripGate(turn?.userMessage?.quizNote ?? '').trim();
+  return [text, note].filter(Boolean).join('\n\n');
+}
+
+/**
+ * 计划工具可照收的小测证据：概念 id → 「小测 n/n 正确」（各概念最近一次全对且至少 2 题的那次）。
+ */
+export function projectQuizEvidence(quizzes) {
+  const evidence = {};
+  for (const quiz of (Array.isArray(quizzes) ? quizzes : []).filter(isSubmitted)) {
+    for (const item of quiz.results) {
+      if (item.total >= 2 && item.correct === item.total) evidence[item.conceptId] = quizEvidenceText(item.total);
+    }
+  }
+  return evidence;
 }
 
 /** 教学方式只存 `direct`；缺失或未知即追问，此时不带字段。 */
@@ -926,7 +1091,12 @@ function restoredAsides(value) {
  */
 export function reduceSession(state, action) {
   if (!state || !action || typeof action.type !== 'string') return state;
+  const next = reduceAction(state, action);
+  // 任何新开的一轮都可能要附上还没告知导师的小测结论；打开历史不算新开
+  return action.type === 'OPEN_CONVERSATION' ? next : attachQuizNote(state, next);
+}
 
+function reduceAction(state, action) {
   switch (action.type) {
     // ── 用户命令 ──
     case 'SEND_MESSAGE': {
@@ -981,6 +1151,14 @@ export function reduceSession(state, action) {
       return finishAside(state, action);
     case 'ASIDE_REQUESTED_IN_MAIN':
       return requestAsideInMain(state, action);
+
+    // ── 小测：挂在会话上，不进模型上下文；结果按 E5 规则叠加到计划上 ──
+    case 'QUIZ_CREATED':
+      return createQuiz(state, action);
+    case 'QUIZ_SUBMITTED':
+      return submitQuiz(state, action);
+    case 'QUIZ_FOLLOWUP':
+      return quizFollowup(state, action);
 
     /** 切换教学方式：任何时候可用，只影响之后新建的轮次。 */
     case 'CHANGE_TEACHING_STYLE': {
@@ -1040,7 +1218,9 @@ export function reduceSession(state, action) {
     /** 打开既有会话（从存储读出的 turns）。`streaming` 一律降级为 `interrupted`。 */
     case 'OPEN_CONVERSATION': {
       const turns = Array.isArray(action.turns) ? action.turns : [];
+      const quizzes = (Array.isArray(action.quizzes) ? action.quizzes : []).map(restoreQuiz).filter(Boolean).slice(-QUIZ_KEEP);
       return {
+        ...(quizzes.length > 0 ? { quizzes } : {}),
         conversationId: action.conversationId ?? null,
         mode: action.mode ?? null,
         ...teachingStyleField(action.teachingStyle),
@@ -1182,7 +1362,7 @@ export function buildModelContext(turns) {
   for (const turn of Array.isArray(turns) ? turns : []) {
     if (!turn || !CONTEXT_ELIGIBLE_STATUSES.has(turn.status)) continue;
 
-    const userText = stripGate(turn.userMessage?.text ?? '').trim();
+    const userText = turnUserContent(turn);
     if (userText) messages.push({ role: 'user', content: userText });
 
     messages.push(...sanitizeModelMessages(turn.modelMessages));
@@ -1303,13 +1483,47 @@ export function collectStudentTexts(turns) {
  * 当前学习计划的投影，与模型上下文同口径：只认状态合格的轮次。
  * 正在运行的轮次取本次运行已完成的更新，便于实时显示；取消或失败后自动回到上一份。
  */
-export function projectLearningPlan(turns) {
+export function projectLearningPlan(turns, quizzes) {
   const list = Array.isArray(turns) ? turns : [];
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const plan = planOfTurn(list[i]);
-    if (plan) return plan;
+    if (plan) return overlayQuizzes(plan, i, list, quizzes);
   }
   return null;
+}
+
+/**
+ * 计划快照 + 之后交卷的小测：交卷时的最新一轮不早于快照所在轮才叠加
+ * （更早的已经作为计划工具的起点并进了这份快照），按交卷时间先后。
+ */
+function overlayQuizzes(plan, planIndex, turns, quizzes) {
+  const submitted = (Array.isArray(quizzes) ? quizzes : []).filter(isSubmitted);
+  if (submitted.length === 0) return plan;
+  const position = new Map(turns.map((turn, index) => [turn?.id, index]));
+  return submitted
+    .filter((quiz) => (position.get(quiz.afterTurnId) ?? -1) >= planIndex)
+    .sort((a, b) => a.submittedAt - b.submittedAt)
+    .reduce((current, quiz) => applyQuizResults(current, quiz.results), plan);
+}
+
+/**
+ * 出题材料的来源：讲过的概念（按计划顺序）及各自成为当前概念那一轮的讲解。
+ * 没有计划或没讲过的概念时返回 null。
+ */
+export function buildQuizSource(turns, quizzes) {
+  const list = Array.isArray(turns) ? turns : [];
+  const plan = projectLearningPlan(list, quizzes);
+  const taught = new Set(projectTaughtConcepts(list));
+  if (!plan || taught.size === 0) return null;
+  const references = projectReferences(list);
+  const concepts = plan.concepts
+    .filter((concept) => taught.has(concept.id))
+    .map((concept) => {
+      const anchor = references.get(`concept:${concept.id}`)?.anchor;
+      const turn = anchor ? list.find((item) => turnAnchor(item.id) === anchor) : null;
+      return { id: concept.id, name: concept.name, status: concept.status, lecture: turn ? turnLectureText(turn) : '' };
+    });
+  return { plan, concepts };
 }
 
 function planOfTurn(turn) {
@@ -1386,6 +1600,7 @@ export function buildAsideRequest(turns, turnId, asideId) {
     plan,
     concept: concept ? { name: concept.name, requires: concept.requires.map((id) => names.get(id) ?? id) } : null,
     quote: aside.anchor?.quote,
+    quiz: aside.anchor?.quiz,
     turnText: [turnLectureText(source), ...questions].filter(Boolean).join('\n\n'),
   });
   return buildAsideMessages({ material, messages: aside.messages });

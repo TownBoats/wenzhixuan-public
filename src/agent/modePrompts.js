@@ -9,10 +9,14 @@ import baseMd from './skills/teaching-base.md?raw';
 import socraticMd from './skills/socratic.md?raw';
 import directMd from './skills/direct.md?raw';
 import asideMd from './skills/aside.md?raw';
+import quizMd from './skills/quiz.md?raw';
 import { composeTeaching, createModes, MODE_NORMAL, MODE_SOCRATIC, STYLE_DIRECT } from './modes.js';
 
 /** 概念浮窗的讲解指令（旁路调用，不进主运行）。 */
 export const ASIDE_PROMPT = asideMd.trim();
+
+/** 小测出题指令（旁路结构化调用，不进主对话）。 */
+export const QUIZ_PROMPT = quizMd.trim();
 
 export const MODES = createModes({
   [MODE_NORMAL]: normalMd,

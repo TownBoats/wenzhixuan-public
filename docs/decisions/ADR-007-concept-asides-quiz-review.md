@@ -38,10 +38,12 @@
 
 ## 实施记录
 
-- 2026-11-29 V1 实现（2026-11-30 验收）：`turn.asides` 字段为 `{ id, anchor:{conceptId?|quote?}, messages:[{role,text}], status, createdAt }`，状态 completed / cancelled / timeout / failed / interrupted；流式中间态、调用身份与状态码不入库。`aside_request` 的 `requestText` 只存学生在浮窗里写的追问。详见 [V1 记录](../tasks/teaching-phase3/v1-2026-11-29.md)。小测与复盘字段待 V2、V3。
+- 2026-11-29 V1 实现（2026-11-30 验收）：`turn.asides` 字段为 `{ id, anchor:{conceptId?|quote?}, messages:[{role,text}], status, createdAt }`，状态 completed / cancelled / timeout / failed / interrupted；流式中间态、调用身份与状态码不入库。`aside_request` 的 `requestText` 只存学生在浮窗里写的追问。详见 [V1 记录](../tasks/teaching-phase3/v1-2026-11-29.md)。复盘字段待 V3。
+- 2026-11-30 V2 实现并验收：会话字段 `quizzes`（最多 5 次，同时只留一份没交的），每次 `{ id, createdAt, questions, answers?, results?, submittedAt?, afterTurnId?, reportedTurnId? }`；`results` 读入时按作答重算。叠加以交卷时的最新一轮（`afterTurnId`）对照计划快照所在轮。结论句存为用户消息的可选字段 `quizNote`（程序生成，随该轮进上下文，不算学生原话），新来源 `quiz_followup`；旁注锚点新增可选 `quiz` 文本。出题为“出题 + 独立核对”两次结构化调用。详见 [V2 记录](../tasks/teaching-phase3/v2-2026-11-30.md)。
 
 ## 遗留风险
 
 - 选择题可猜对，`verified` 可能虚高；以“≥2 题全对”缓解，V6 观察。
+- 模型可能标错答案，学生答“错”会被记为 `gap`；以“先写解题过程 + 独立核对、对不上丢弃”缓解（同一模型核对可能犯同样的错），V6 抽查。旧代码读新会话时 `quizNote` 被丢弃。
 - 计划快照与小测叠加的先后以轮次顺序判断；同一轮内多次小测按时间顺序叠加。
 - 旁注材料与答案会发到主模型端点，与主对话同一端点，不新增数据去向。

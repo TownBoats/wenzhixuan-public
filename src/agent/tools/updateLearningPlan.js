@@ -67,10 +67,11 @@ export const UPDATE_LEARNING_PLAN_INPUT_SCHEMA = jsonSchema({
  * @param {Object} params
  * @param {Object|null} [params.initialPlan] 本轮开始时的计划
  * @param {string[]} [params.studentTexts]   学生手写的原文，用于证据校验
+ * @param {Record<string, string>} [params.quizEvidence] 概念 id → 小测证据（程序生成，照收）
  * @param {(plan: Object) => void} [params.onPlan] 计划更新后的通知（供同轮其他工具使用）
  * @returns {Object} AI SDK 工具对象
  */
-export function createUpdateLearningPlanTool({ initialPlan = null, studentTexts = [], onPlan } = {}) {
+export function createUpdateLearningPlanTool({ initialPlan = null, studentTexts = [], quizEvidence, onPlan } = {}) {
   const resultsByCallId = new Map();
   let plan = initialPlan;
   let corrected = false;
@@ -91,7 +92,7 @@ export function createUpdateLearningPlanTool({ initialPlan = null, studentTexts 
 
     let result;
     try {
-      const merged = mergePlan(plan, input, studentTexts);
+      const merged = mergePlan(plan, input, studentTexts, quizEvidence);
       if (merged.ok) {
         plan = merged.plan;
         onPlan?.(plan);

@@ -187,9 +187,11 @@ function validateConcept(item) {
  * @param {Object|null} current 当前计划
  * @param {Object} input        工具参数
  * @param {string[]} studentTexts 学生手写的原文
+ * @param {Record<string, string>} [quizEvidence] 概念 id → 程序生成的小测证据（「小测 n/n 正确」）；
+ *   模型对该概念提交同一句证据时照收，不要求是学生原话
  * @returns {{ ok: true, plan: Object, downgraded: { id: string, reason: string }[] } | { ok: false, message: string }}
  */
-export function mergePlan(current, input, studentTexts) {
+export function mergePlan(current, input, studentTexts, quizEvidence) {
   const reject = (message) => ({ ok: false, message });
   if (!isObject(input)) return reject('参数必须是一个对象');
   const unknown = Object.keys(input).filter((key) => !PLAN_FIELDS.has(key));
@@ -242,9 +244,11 @@ export function mergePlan(current, input, studentTexts) {
     let evidence = status === 'verified' ? old?.evidence : undefined;
     if (item.status === 'verified') {
       const quote = clean(item.evidence);
-      const reason =
-        evidenceProblem(quote, studentTexts) ??
-        (isEvidenceUsed(quote, id, concepts) ? '这句话已用于验证另一个概念' : null);
+      const fromQuiz = Boolean(quote) && clean(quizEvidence?.[id]) === quote;
+      const reason = fromQuiz
+        ? null
+        : (evidenceProblem(quote, studentTexts) ??
+          (isEvidenceUsed(quote, id, concepts) ? '这句话已用于验证另一个概念' : null));
       if (!reason) {
         evidence = quote;
       } else if (old?.status !== 'verified') {

@@ -25,7 +25,7 @@ import { CONTEXT_SOURCES, buildOptionContext, visualTitle } from './services/bui
 import { createExplainCardTool } from './tools/explainCard.js';
 import { createUpdateLearningPlanTool } from './tools/updateLearningPlan.js';
 import { createVisualizeTool } from './tools/visualize.js';
-import { planFromMessages } from './learningPlan.js';
+import { normalizePlan, planFromMessages } from './learningPlan.js';
 import { collectReferences, createFigureId, describeRefs, resolveRefs } from './references.js';
 
 /** 每轮最多 3 步（安全上限，防模型跑飞）。 */
@@ -177,6 +177,9 @@ export function resolveRunReason({ endedBy, finishReason }, awaitingUser) {
  * @param {Object} [params.optionConfig]  副模型配置快照 `{ endpoint, apiKey, model }`
  * @param {string} [params.optionSystemPrompt] 副模型提示词（上层从配置层读出后传入）
  * @param {string[]} [params.studentTexts] 学生手写的原文，用于计划的证据校验
+ * @param {Object|null} [params.initialPlan] 本轮开始时的计划（会话层叠加小测结果后的）；
+ *   不传时取上下文里最近一份计划快照
+ * @param {Record<string, string>} [params.quizEvidence] 概念 id → 小测证据，计划工具照收
  * @param {AbortSignal} [params.abortSignal]
  * @param {(event: Object) => void} params.onEvent 规范事件回调
  * @param {(record: Object) => void} [params.onDebug] 调试记录回调，缺省时不产生记录
@@ -199,6 +202,8 @@ export async function runTeachingAgent({
   optionSystemPrompt,
   abortSignal,
   studentTexts,
+  initialPlan,
+  quizEvidence,
   onEvent,
   onDebug,
   generateOptions,
@@ -220,8 +225,8 @@ export async function runTeachingAgent({
 
   let awaitingUser = false;
 
-  /** 当前学习计划：本轮开始时取自上下文，本轮更新后取最新。 */
-  let currentPlan = planFromMessages(messages);
+  /** 当前学习计划：本轮开始时取会话层给的（叠加了小测）或上下文里的，本轮更新后取最新。 */
+  let currentPlan = initialPlan === undefined ? planFromMessages(messages) : normalizePlan(initialPlan);
 
   /** 可引用的图与概念：先取自上下文，本轮新增的随时补上。 */
   const references = collectReferences(messages);
@@ -313,6 +318,7 @@ export async function runTeachingAgent({
     [LEARNING_PLAN_TOOL]: createUpdateLearningPlanTool({
       initialPlan: currentPlan,
       studentTexts,
+      quizEvidence,
       onPlan: (plan) => {
         const moved = plan.currentConceptId !== currentPlan?.currentConceptId;
         currentPlan = plan;

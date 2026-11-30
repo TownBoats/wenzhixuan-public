@@ -55,7 +55,7 @@ ConceptRow.propTypes = {
   onAsk: PropTypes.func,
 };
 
-function PlanDetails({ plan, running, onRequestChange, onAskConcept }) {
+function PlanDetails({ plan, running, onRequestChange, onAskConcept, quizEntry }) {
   const { t } = useTranslation();
   const names = new Map(plan.concepts.map((item) => [item.id, item.name]));
 
@@ -94,6 +94,7 @@ function PlanDetails({ plan, running, onRequestChange, onAskConcept }) {
       {plan.concepts.some((item) => item.status === 'claimed') && (
         <p className="mt-1 px-2 text-caption text-ink-500">{t('AgentChat.plan.claimedHint')}</p>
       )}
+      {quizEntry && <div className="mt-3">{quizEntry}</div>}
 
       <div className="mt-3 border-t border-paper-200/70 pt-3">
         <PlanAdjustForm running={running} onRequestChange={onRequestChange} />
@@ -108,6 +109,8 @@ PlanDetails.propTypes = {
   onRequestChange: PropTypes.func.isRequired,
   /** 点概念名打开概念浮窗；不传则只显示 */
   onAskConcept: PropTypes.func,
+  /** 小测入口（页面渲染好的元素） */
+  quizEntry: PropTypes.node,
 };
 
 export default PlanDetails;

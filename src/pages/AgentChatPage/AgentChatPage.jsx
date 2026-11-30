@@ -2,7 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { flushSync } from 'react-dom';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
-import MODES, { ASIDE_PROMPT } from '../../agent/modePrompts';
+import MODES, { ASIDE_PROMPT, QUIZ_PROMPT } from '../../agent/modePrompts';
 import { STYLE_DIRECT, getModeForStyle } from '../../agent/modes.js';
 import useChatSession from '../../hooks/useChatSession';
 import useMediaQuery from '../../hooks/useMediaQuery';
@@ -15,7 +15,7 @@ import {
 } from '../../utils/promptMigration';
 import MessageContent from '../../components/MessageContent/MessageContent';
 import { ReferenceContext } from '../../components/References/referenceContext';
-import { asideMainRequest, asideQuestion, turnAnchor } from '../../utils/conversationState';
+import { asideMainRequest, asideQuestion, quizQuestionText, turnAnchor } from '../../utils/conversationState';
 import { BrandLogo, Button, Icon, Textarea, cn } from '@/components/ui';
 import LessonPanel, { LAYOUT_SIDE, LAYOUT_TAB } from './LessonPanel';
 import { PREPARING, countQuestions, mergeQuestions } from './mergeQuestions';
@@ -24,6 +24,8 @@ import { useClientHeight } from './useClientHeight';
 import DebugDrawer from './DebugDrawer';
 import AsideChips from './AsideChips';
 import AsidePanel from './AsidePanel';
+import QuizEntry from './QuizEntry';
+import QuizPanel from './QuizPanel';
 import SelectionAsk from './SelectionAsk';
 import PlanBar from './PlanBar';
 import TeachingStyleBar from './TeachingStyleBar';
@@ -303,6 +305,7 @@ function AgentChatPage() {
     optionConfig,
     optionSystemPrompt,
     asidePrompt: ASIDE_PROMPT,
+    quizPrompt: QUIZ_PROMPT,
     onDebug: debugLog.enabled ? debugLog.push : undefined,
   });
   // 浮窗命令在引用上下文里，用镜像读最新会话，避免每个流式片段都换掉上下文
@@ -451,7 +454,7 @@ function AgentChatPage() {
     if (!turnId) return;
     const existing = current.turns
       .find((turn) => turn.id === turnId)
-      ?.asides?.find((aside) => aside.anchor?.conceptId === conceptId);
+      ?.asides?.find((aside) => aside.anchor?.conceptId === conceptId && !aside.anchor?.quiz);
     if (existing) {
       openAsidePanel(turnId, existing.id, source);
       return;
@@ -474,6 +477,9 @@ function AgentChatPage() {
 
   const asideTitle = (aside) => {
     const conceptId = aside.anchor?.conceptId;
+    if (aside.anchor?.quiz) {
+      return t('AgentChat.quiz.asideTitle', { name: conceptNames.get(conceptId) ?? t('AgentChat.quiz.unknownConcept') });
+    }
     if (conceptId) return conceptNames.get(conceptId) ?? aside.messages[0]?.text ?? '';
     return t('AgentChat.aside.quote', { text: aside.anchor?.quote ?? '' });
   };
@@ -483,6 +489,57 @@ function AgentChatPage() {
   const openAsideConcept = openAside?.anchor?.conceptId ?? '';
   const asideMain = openAside ? asideMainRequest(openAside, conceptNames.get(openAsideConcept)) : null;
   const asideJumpTarget = openAsideConcept ? session.references.get(`concept:${openAsideConcept}`) : null;
+
+  // ── 小测：学习路径展开区与窄屏计划浮层里的入口，模态面板 ──
+  const [quizOpen, setQuizOpen] = useState(false);
+  const quizOpenerRef = useRef(null);
+  useEffect(() => setQuizOpen(false), [session.conversationId]);
+  const latestQuiz = session.quizzes.at(-1) ?? null;
+  const quizAvailable = Boolean(session.learningPlan) && session.taughtConcepts.length > 0;
+  const quizGenerating = session.quizStatus.status === 'generating';
+  const openQuiz = useCallback((opener) => {
+    if (!configReady) {
+      setConfigOpen(true);
+      return;
+    }
+    quizOpenerRef.current = opener ?? null;
+    setQuizOpen(true);
+    const current = sessionRef.current;
+    // 第一次打开直接出题；有上次的结果或没交的题时先给他看
+    if (!current.quizzes.at(-1) && current.quizStatus.status === 'idle') current.createQuiz();
+  }, [configReady]);
+  const closeQuiz = useCallback((restoreFocus = true) => {
+    setQuizOpen(false);
+    const opener = quizOpenerRef.current;
+    quizOpenerRef.current = null;
+    // 模态对话框关闭（下一帧）之后再交还焦点，此前页面其余部分不可聚焦
+    if (restoreFocus) {
+      requestAnimationFrame(() => {
+        if (opener?.isConnected) opener.focus({ preventScroll: true });
+      });
+    }
+    return opener;
+  }, []);
+  /** 答错的题在浮窗里问：挂在讲这个概念的那一轮（没有就挂最新一轮），先关掉小测。 */
+  const askQuizQuestion = useCallback((questionId) => {
+    const current = sessionRef.current;
+    const quiz = current.quizzes.at(-1);
+    const question = quiz?.questions.find((item) => item.id === questionId);
+    if (!question) return;
+    const taught = current.references.get(`concept:${question.conceptId}`)?.anchor?.replace(/^turn:/, '');
+    const turnId = [taught, current.turns.at(-1)?.id].find((id) => id && current.turns.some((turn) => turn.id === id));
+    if (!turnId) return;
+    const anchor = { conceptId: question.conceptId, quiz: quizQuestionText(quiz, questionId) };
+    const opener = closeQuiz(false);
+    const asideId = current.askAside({ turnId, anchor, question: asideQuestion(anchor) });
+    if (asideId) openAsidePanel(turnId, asideId, opener);
+  }, [closeQuiz, openAsidePanel]);
+  const quizEntryProps = {
+    available: quizAvailable && configReady,
+    generating: quizGenerating,
+    latest: latestQuiz,
+    onOpen: openQuiz,
+  };
 
   const referenceValue = useMemo(
     () => ({ references, jump: jumpAnywhere, askConcept, concepts: conceptNames }),
@@ -633,6 +690,7 @@ function AgentChatPage() {
             plan={session.learningPlan}
             running={session.isRunning}
             onRequestChange={handlePlanRequest}
+            quiz={quizEntryProps}
           />
         )}
         {showTabs && (
@@ -896,6 +954,14 @@ function AgentChatPage() {
           onRequestChange={handlePlanRequest}
           canContinue={session.canContinue && configReady}
           onContinue={handleContinue}
+          quizEntry={
+            <QuizEntry
+              available={quizEntryProps.available}
+              generating={quizGenerating}
+              latest={latestQuiz}
+              onOpen={(event) => openQuiz(event.currentTarget)}
+            />
+          }
           latestTurn={latestTurn}
           pickedTurn={pickedTurn}
           pickedNumber={pickedIndex + 1}
@@ -1020,6 +1086,27 @@ function AgentChatPage() {
         />
       )}
 
+      {quizOpen && (
+        <QuizPanel
+          quiz={latestQuiz}
+          status={session.quizStatus}
+          names={conceptNames}
+          plan={session.learningPlan}
+          ready={configReady}
+          running={session.isRunning}
+          onStart={() => session.createQuiz()}
+          onCancel={session.cancelQuiz}
+          onSubmit={(answers) => latestQuiz && session.submitQuiz({ quizId: latestQuiz.id, answers })}
+          onFollowup={(questionId) => {
+            if (!latestQuiz) return;
+            session.quizFollowup({ quizId: latestQuiz.id, questionId });
+            closeQuiz();
+          }}
+          onAsk={askQuizQuestion}
+          onClose={() => closeQuiz()}
+        />
+      )}
+
       <DebugDrawer
         open={debugOpen && debugLog.enabled}
         records={debugLog.records}
@@ -1062,7 +1149,7 @@ function AgentChatPage() {
             user: t('AgentChat.history.textUser'), assistant: t('AgentChat.history.textAssistant'),
             skipped: t('AgentChat.history.textSkipped'), explain: t('AgentChat.history.textExplain'),
             deferred: t('AgentChat.history.textDeferred'), goOn: t('AgentChat.style.continue'), untitled: t('AgentChat.history.untitled'),
-            aside: t('AgentChat.aside.textLabel'),
+            aside: t('AgentChat.aside.textLabel'), quiz: t('AgentChat.quiz.textLabel'),
           });
           if (!result.ok) return result;
           try {

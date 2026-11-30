@@ -1,6 +1,6 @@
 # 总规划与进度
 
-更新：2026-11-30（三期 V1 已验收，下一步 V2）。本文件是**唯一的总规划和进度看板**：有哪些阶段、每条需求排在哪期、做到哪了、当前阶段每个任务的状态。
+更新：2026-11-30（三期 V1、V2 已验收，下一步 V3）。本文件是**唯一的总规划和进度看板**：有哪些阶段、每条需求排在哪期、做到哪了、当前阶段每个任务的状态。
 “现在停在哪、下一步做什么”看 [HANDOFF](HANDOFF.md)；怎么做、怎么判定看各期契约与 `TASKS.md`。
 
 ## 1. 文档分工与接续流程
@@ -26,7 +26,7 @@
 | 零散改进 | 上下文窗口显示、TXT 导出、完整备份、测试保活 | 完成并发布（11-03～11-21） | [docs 索引](README.md) |
 | 教学一期 | 公式、候选材料、直接引导、学习计划、前置概念、引用跳转 | 完成，已推送 dev 与 main（`1fae9f7`） | [契约](tasks/teaching-phase1/README.md)、[评估](tasks/teaching-phase1/evaluation-2026-11-25.md) |
 | 教学二期 | 布局与教学方式 | 完成并验收；`5aaae13`…`2dbf98d` 只在本地 dev，未推送 | [契约](tasks/teaching-phase2/README.md)、[评估](tasks/teaching-phase2/evaluation-2026-11-27.md) |
-| **教学三期** | 概念与复盘 | **进行中：V1 已验收，下一步 V2** | [契约](tasks/teaching-phase3/README.md)、[任务](tasks/teaching-phase3/TASKS.md)、[ADR-007](decisions/ADR-007-concept-asides-quiz-review.md) |
+| **教学三期** | 概念与复盘 | **进行中：V1、V2 已验收，下一步 V3** | [契约](tasks/teaching-phase3/README.md)、[任务](tasks/teaching-phase3/TASKS.md)、[ADR-007](decisions/ADR-007-concept-asides-quiz-review.md) |
 | 教学四期 | 压缩与摘要、因材施教 | 只有方向 | 本文件 §3 |
 
 ## 3. 需求分期与状态
@@ -48,7 +48,7 @@
 | 底部对话框优化 | 二 → 搁置 | 同上 |
 | 概念展开 | 三 | V1 已验收（与针对讲解合并为“概念浮窗”） |
 | 针对讲解 | 三 | V1 已验收 |
-| 出题功能 | 三 | 待开工（V2） |
+| 出题功能 | 三 | V2 已验收（小测） |
 | 复盘 | 三 | 待开工（V3、V4） |
 | 概念串联 | 三 | 待开工（V4） |
 | 复盘形式（先 HTML） | 三 | 待开工（V5） |
@@ -64,13 +64,13 @@
 | 任务 | 内容 | 状态 | 提交 |
 | --- | --- | --- | --- |
 | V1 | 旁路调用服务 + 概念浮窗（概念展开与针对讲解合一） | 已验收（2026-11-30，[记录](tasks/teaching-phase3/v1-2026-11-29.md)；真实端点探针 5/5；改概念链接指令后复跑，有正文轮 17/27 带链接） | `2b72a4a` |
-| V2 | 小测，结果改变掌握状态 | 待开工 | — |
+| V2 | 小测，结果改变掌握状态 | 已验收（2026-11-30，[记录](tasks/teaching-phase3/v2-2026-11-30.md)；真实端点出题 3/3，改为出题 + 独立核对后 13 题答案全对） | 待填 |
 | V3 | 复盘生成与保存 | 待开工 | — |
 | V4 | 复盘视图与概念串联 | 待开工 | — |
 | V5 | HTML 副本导出 | 待开工 | — |
 | V6 | 集成验证与真实模型评估 | 待开工 | — |
 
-E5 规则已确认（2026-11-29）；任务细节见 [TASKS](tasks/teaching-phase3/TASKS.md)。真实端点凭据只经环境变量；V1 浮窗探针：`node scripts/probe-aside.mjs`。
+E5 规则已确认（2026-11-29）；任务细节见 [TASKS](tasks/teaching-phase3/TASKS.md)。真实端点凭据只经环境变量；V1 浮窗探针：`node scripts/probe-aside.mjs`；V2 出题探针：`node scripts/probe-quiz.mjs`。
 
 ## 5. 搁置与待办
 

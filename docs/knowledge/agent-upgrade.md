@@ -189,6 +189,16 @@ turn 状态为 streaming / awaiting_user / completed / failed / cancelled / inte
 - **隔离**：`buildModelContext` 不读旁注；浮窗里的问答不算学生原话。“加进主线”（`ASIDE_REQUESTED_IN_MAIN`）新开一轮，来源 `aside_request`，消息“请讲讲「概念名」。”或“请讲讲这段：「片段」”，学生在浮窗里写过追问时附“我的问题：…”并把这句存为 `requestText`（算原话）；首问与选中片段是程序生成或原文，不算。待答题暂缓，主运行进行中不可用。
 - **存储与导出**：`historyStore` 白名单保留 `asides`（运行中的存为 `interrupted`，`pending`、`runId`、状态码不入库）与来源 `aside_request`；保存签名覆盖所有轮的旁注结束态与条数，流式片段不触发保存。TXT 在该轮末尾以“旁注 · 我 / 旁注 · 问知轩”列出问答。旧代码读新会话会丢弃旁注、把 `aside_request` 当 `input`，见 [ADR-007](../decisions/ADR-007-concept-asides-quiz-review.md)。
 
+### 小测（2026-11-30，三期 V2）
+
+按讲过的概念出单选题，本地判分，结果改变掌握状态（ADR-007 / E5）。入口在宽屏学习路径展开区与窄屏计划浮层（复盘视图入口随 V4）；面板为模态 `<dialog>`。
+
+- **出题**：`agent/services/generateQuiz.js`，主模型配置快照，两次结构化调用：出题（指令 `skills/quiz.md`，经 `modePrompts.QUIZ_PROMPT`；每题先写 `solution` 再给 `answerIndex`，`solution` 不保存）→ 独立核对（只给约定、题干与选项，模型再解一遍，填 -1 表示无唯一正确项）；对不上的题丢弃，重编号后打乱选项。材料 `buildQuizSource`（`conversationState`）+ `buildQuizMaterial`：目标、约定、讲过的概念（名称、id、当前状态）及其成为当前概念那一轮讲解的开头，总预算约 8000 字。不足 2 题为 invalid；生成状态只在 hook 内存（generating / failed），可停止，换会话丢弃结果。
+- **规则**：`agent/quiz.js`。题目清洗（概念须在讲过的里，3–4 个不重复选项，正确项下标合法，2–5 题）；`gradeQuiz` 按概念汇总；`applyQuizResults`：有错 → `gap`（去掉证据），≥2 题全对 → `verified`、证据「小测 n/n 正确」，1 题答对只把 `unknown`/`gap` 升为 `claimed`。
+- **叠加**：计划投影 = 最近一份计划快照 + 交卷时最新一轮不早于快照所在轮的小测（按交卷时间）。`useChatSession` 在有小测时给运行层传 `initialPlan`（叠加后的）与 `quizEvidence`（概念 → 「小测 n/n 正确」），计划工具以它为起点，模型重复提交这句证据时照收；导师之后的快照已含叠加结果，旧小测不再叠加，导师基于新作答的改动为准。
+- **告知导师**：交卷后新开的第一轮，`reduceSession` 在用户消息上附 `quizNote`（各概念对错数与现在的状态，程序生成），`buildModelContext` / `contextForRun` 拼在学生消息之后；不算学生原话，题目全文不进入；附在失败或取消的轮上时下一轮重附。答错的题可“交给导师”（`QUIZ_FOLLOWUP`，来源 `quiz_followup`，消息为题干、选项、所选、正确项与解析，待答题暂缓）或“在浮窗里问”（旁注锚点 `{ conceptId, quiz }`，材料多【学生答错的小测题】）。
+- **存储与导出**：会话可选字段 `quizzes`（最多 5 次，同时一份没交的），`historyStore` 逐题校验、结果按作答重算；用户消息可选 `quizNote`。保存签名含小测 id、交卷时间与附给的轮次。TXT 在末尾按题列出“小测 i/n ✓/✗”。
+
 ### 公式渲染（2026-11-25）
 
 教学正文、问题磁贴与答题卡共用 `utils/markdownMath.js` 的插件配置。KaTeX 样式由 `main.jsx` 打包引入，不再加载 CDN 样式；`katex` 按锁定版本列为直接依赖。`escapeCurrency` 只改渲染输入，避免 `$5，$10` 被当成公式，不改动已存内容、模型上下文或 TXT 导出。判断是启发式的：以数字开头，且下一个 `$` 前为空白、后跟数字或中间夹普通中文时视为货币；因此 `$5 $` 这类写法会按原文显示。未支持 `\( \)`、`\[ \]` 定界符。

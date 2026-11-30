@@ -7,16 +7,20 @@
  * - 命令可安全重复调用：运行中重发、双击、无运行时取消都是空操作
  */
 
-import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { MODE_SOCRATIC, getModeForStyle } from '../agent/modes.js';
 import { runTeachingAgent } from '../agent/runTeachingAgent.js';
+import { buildQuizMaterial, generateQuiz } from '../agent/services/generateQuiz.js';
 import { streamAside, SIDE_CANCELLED, SIDE_OK, SIDE_TIMEOUT } from '../agent/services/sideCall.js';
 import {
   ASIDE_STATUS,
   buildAsideRequest,
   buildModelContext,
+  buildQuizSource,
   collectStudentTexts,
+  projectQuizEvidence,
+  turnUserContent,
   projectLearningPlan,
   createInitialState,
   deriveViewState,
@@ -61,10 +65,9 @@ function createId() {
 function contextForRun(nextState) {
   const turn = nextState?.turns?.at(-1);
   const messages = buildModelContext(nextState?.turns ?? []);
-  const userText = turn?.userMessage?.text;
-  if (typeof userText === 'string' && userText.trim()) {
-    messages.push({ role: 'user', content: userText });
-  }
+  // 学生消息 + 程序附上的小测结论句（只在新开那一轮附一次）
+  const userText = turnUserContent(turn);
+  if (userText) messages.push({ role: 'user', content: userText });
   return messages;
 }
 
@@ -88,6 +91,8 @@ function asideReason(status) {
  * @param {Function} [params.runner]           运行层入口（默认 `runTeachingAgent`；测试可注入假运行层）
  * @param {string} [params.asidePrompt]        概念浮窗的讲解指令（页面从 `modePrompts` 传入）
  * @param {Function} [params.asideRunner]      旁路调用入口（默认 `streamAside`；测试可注入）
+ * @param {string} [params.quizPrompt]         小测出题指令（页面从 `modePrompts` 传入）
+ * @param {Function} [params.quizRunner]       出题入口（默认 `generateQuiz`；测试可注入）
  */
 export function useChatSession({
   modes,
@@ -100,6 +105,8 @@ export function useChatSession({
   runner = runTeachingAgent,
   asidePrompt = '',
   asideRunner = streamAside,
+  quizPrompt = '',
+  quizRunner = generateQuiz,
 } = {}) {
   const [state, dispatch] = useReducer(reduceSession, undefined, () =>
     createInitialState({ conversationId, mode }),
@@ -127,6 +134,15 @@ export function useChatSession({
   const abortAsides = useCallback(() => {
     for (const { controller } of asideControllersRef.current.values()) controller.abort();
     asideControllersRef.current.clear();
+  }, []);
+
+  /** 出题：一次只出一组；状态只在内存里（生成中 / 失败），出好的题才进会话。 */
+  const quizControllerRef = useRef(null);
+  const [quizStatus, setQuizStatus] = useState({ status: 'idle' });
+  const abortQuiz = useCallback(() => {
+    quizControllerRef.current?.abort();
+    quizControllerRef.current = null;
+    setQuizStatus({ status: 'idle' });
   }, []);
 
   const modesRef = useRef(modes);
@@ -182,6 +198,16 @@ export function useChatSession({
         apply({ ...event, type });
       };
 
+      // 交过小测时，计划工具的起点用叠加后的计划，并照收程序生成的小测证据
+      const quizzes = stateRef.current.quizzes ?? [];
+      const quizInputs =
+        quizzes.length > 0
+          ? {
+              initialPlan: projectLearningPlan(stateRef.current.turns, quizzes),
+              quizEvidence: projectQuizEvidence(quizzes),
+            }
+          : {};
+
       try {
         const result = await runner({
           conversationId: stateRef.current.conversationId,
@@ -190,6 +216,7 @@ export function useChatSession({
           mode: modeObject,
           config,
           messages,
+          ...quizInputs,
           studentTexts: collectStudentTexts(stateRef.current.turns),
           optionConfig,
           optionSystemPrompt,
@@ -344,7 +371,7 @@ export function useChatSession({
 
     const runId = createId();
     const messages = buildModelContext(current.turns.slice(0, -1));
-    messages.push({ role: 'user', content: turn.userMessage.text });
+    messages.push({ role: 'user', content: turnUserContent(turn) });
 
     const nextState = apply({ type: 'RETRY_LAST_TURN', runId, turnId: turn.id, mode: current.mode });
     if (!nextState) return null;
@@ -464,6 +491,68 @@ export function useChatSession({
     [apply, startRun],
   );
 
+  // ── 小测 ──
+
+  /**
+   * 按讲过的概念出一组题。生成中再点是空操作；换会话时中止，结果丢弃。
+   * @returns {Promise<string|null>} 新小测的 id；失败、取消或条件不满足时为 null
+   */
+  const createQuiz = useCallback(async () => {
+    if (quizControllerRef.current) return null;
+    const current = stateRef.current;
+    const source = buildQuizSource(current.turns, current.quizzes);
+    if (!source) return null;
+
+    const controller = new AbortController();
+    quizControllerRef.current = controller;
+    setQuizStatus({ status: 'generating' });
+    let result;
+    try {
+      result = await quizRunner({
+        config,
+        system: quizPrompt,
+        material: buildQuizMaterial(source),
+        conceptIds: source.concepts.map((concept) => concept.id),
+        conventions: source.plan.conventions,
+        abortSignal: controller.signal,
+      });
+    } catch {
+      result = { status: 'failed' };
+    }
+    // 已被取消或换了会话：结果不落地
+    if (quizControllerRef.current !== controller) return null;
+    quizControllerRef.current = null;
+    if (result?.status !== SIDE_OK) {
+      setQuizStatus(result?.status === SIDE_CANCELLED ? { status: 'idle' } : { status: 'failed', reason: result?.status ?? 'failed' });
+      return null;
+    }
+    const quizId = createId();
+    const next = apply({ type: 'QUIZ_CREATED', quizId, createdAt: Date.now(), questions: result.questions });
+    setQuizStatus({ status: 'idle' });
+    return next ? quizId : null;
+  }, [apply, config, quizPrompt, quizRunner]);
+
+  /** 停止出题。 */
+  const cancelQuiz = useCallback(() => abortQuiz(), [abortQuiz]);
+
+  /** 交卷：全部作答才收；结果立即叠加到计划上。 */
+  const submitQuiz = useCallback(
+    ({ quizId, answers } = {}) => Boolean(apply({ type: 'QUIZ_SUBMITTED', quizId, answers, submittedAt: Date.now() })),
+    [apply],
+  );
+
+  /** 「交给导师」：答错的题作为一轮发到主对话，待答题暂缓。主运行进行中是空操作。 */
+  const quizFollowup = useCallback(
+    ({ quizId, questionId } = {}) => {
+      const turnId = createId();
+      const runId = createId();
+      const nextState = apply({ type: 'QUIZ_FOLLOWUP', quizId, questionId, turnId, runId, mode: stateRef.current.mode });
+      if (!nextState) return null;
+      return startRun({ turnId, runId, messages: contextForRun(nextState) });
+    },
+    [apply, startRun],
+  );
+
   /** 打开既有会话（来自存储读取结果）。先中止当前运行，再整体替换。 */
   const openConversation = useCallback(
     (record) => {
@@ -473,15 +562,17 @@ export function useChatSession({
         controllerRef.current = null;
       }
       abortAsides();
+      abortQuiz();
       apply({
         type: 'OPEN_CONVERSATION',
         conversationId: record?.conversationId ?? record?.id ?? null,
         mode: record?.mode ?? stateRef.current.mode,
         teachingStyle: record?.teachingStyle,
         turns: record?.turns ?? [],
+        quizzes: record?.quizzes ?? [],
       });
     },
-    [abortAsides, apply],
+    [abortAsides, abortQuiz, apply],
   );
 
   /** 新会话：换 `conversationId` 并清空 turns（同样是整体替换，不逐个删）。 */
@@ -492,13 +583,14 @@ export function useChatSession({
       controllerRef.current = null;
     }
     abortAsides();
+    abortQuiz();
     apply({
       type: 'OPEN_CONVERSATION',
       conversationId: createId(),
       mode: stateRef.current.mode,
       turns: [],
     });
-  }, [abortAsides, apply]);
+  }, [abortAsides, abortQuiz, apply]);
 
   // 卸载时中止在跑的那一次，避免运行层继续往已卸载的会话推事件
   useEffect(
@@ -506,6 +598,7 @@ export function useChatSession({
       controllerRef.current?.controller.abort();
       controllerRef.current = null;
       abortAsides();
+      quizControllerRef.current?.abort();
     },
     [abortAsides],
   );
@@ -514,7 +607,8 @@ export function useChatSession({
   const renderedTurns = useMemo(() => projectTurns(state.turns), [state.turns]);
   const references = useMemo(() => projectReferences(state.turns), [state.turns]);
   const taughtConcepts = useMemo(() => projectTaughtConcepts(state.turns), [state.turns]);
-  const learningPlan = useMemo(() => projectLearningPlan(state.turns), [state.turns]);
+  const quizzes = useMemo(() => state.quizzes ?? [], [state.quizzes]);
+  const learningPlan = useMemo(() => projectLearningPlan(state.turns, quizzes), [state.turns, quizzes]);
 
   return {
     // ── 数据（只读投影，页面不持有任何可写状态）──
@@ -527,6 +621,8 @@ export function useChatSession({
     renderedTurns,
     learningPlan,
     taughtConcepts,
+    quizzes,
+    quizStatus,
     references,
     pendingQuestions: view.pendingQuestions,
     isRunning: view.isRunning,
@@ -553,6 +649,10 @@ export function useChatSession({
     continueAside,
     cancelAside,
     requestAsideInMain,
+    createQuiz,
+    cancelQuiz,
+    submitQuiz,
+    quizFollowup,
   };
 }
 

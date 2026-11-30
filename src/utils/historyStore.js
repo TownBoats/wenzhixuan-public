@@ -7,7 +7,8 @@
  * - 损坏数据只跳过，不丢弃整键、不写回
  */
 
-import { restoreAside, teachingStyleField } from './conversationState.js';
+import { QUIZ_KEEP } from '../agent/quiz.js';
+import { restoreAside, restoreQuiz, teachingStyleField } from './conversationState.js';
 import { sanitizeRefs } from '../agent/references.js';
 import { sanitizeTokenUsage } from './tokenUsage.js';
 
@@ -44,7 +45,7 @@ const TURN_STATUSES = new Set([
 const QUESTION_STATES = new Set(['pending', 'answered', 'skipped']);
 const QUESTION_RESOLUTIONS = new Set(['superseded', 'explain', 'deferred']);
 const TOOL_STATUSES = new Set(['running', 'completed', 'failed']);
-const USER_MESSAGE_SOURCES = new Set(['input', 'answer', 'plan_request', 'continue', 'aside_request']);
+const USER_MESSAGE_SOURCES = new Set(['input', 'answer', 'plan_request', 'continue', 'aside_request', 'quiz_followup']);
 /** 带学生原话 `requestText` 的来源。 */
 const REQUEST_SOURCES = new Set(['plan_request', 'aside_request']);
 /** 失败类别：只落地运行层会产出的值，未知值归 null。 */
@@ -173,6 +174,8 @@ function sanitizeUserMessage(message) {
     ...(REQUEST_SOURCES.has(message.source) && isNonEmptyString(message.requestText)
       ? { requestText: stripGate(message.requestText).trim() }
       : {}),
+    // 程序附上的小测结论句：随这一轮进上下文，不算学生原话
+    ...(isNonEmptyString(message.quizNote) ? { quizNote: stripGate(message.quizNote).trim() } : {}),
   };
 }
 
@@ -358,7 +361,14 @@ export function sanitizeConversation(record) {
     mode: isNonEmptyString(record.mode) ? record.mode : null,
     ...teachingStyleField(record.teachingStyle),
     turns: Array.isArray(record.turns) ? record.turns.map(sanitizeTurn).filter(Boolean) : [],
+    ...sanitizeQuizzes(record.quizzes),
   };
+}
+
+/** 小测：逐个恢复（题目校验、结果按作答重算），最多保留最近 5 次；没有时不带字段。 */
+function sanitizeQuizzes(value) {
+  const quizzes = (Array.isArray(value) ? value : []).map(restoreQuiz).filter(Boolean).slice(-QUIZ_KEEP);
+  return quizzes.length > 0 ? { quizzes } : {};
 }
 
 // ────────────────────────────── 存储适配 ──────────────────────────────

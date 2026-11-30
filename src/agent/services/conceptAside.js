@@ -57,11 +57,12 @@ export function normalizeQuote(value) {
  * @param {{ goal?: string, conventions?: string[] }} [params.plan]
  * @param {{ name: string, requires?: string[] }} [params.concept] 所问的概念；`requires` 为前置概念名
  * @param {string} [params.quote]     学生选中的片段
+ * @param {string} [params.quiz]      学生答错的小测题（题干、选项、所选、正确答案与解析，程序整理）
  * @param {string} [params.turnText]  所在轮的讲解正文
  * @param {number} [params.maxChars]
  * @returns {string}
  */
-export function buildAsideMaterial({ plan, concept, quote, turnText, maxChars = ASIDE_CONTEXT_MAX_CHARS } = {}) {
+export function buildAsideMaterial({ plan, concept, quote, quiz, turnText, maxChars = ASIDE_CONTEXT_MAX_CHARS } = {}) {
   let remaining = maxChars;
   const take = (title, body, fit) => {
     const overhead = chars(title).length + 3;
@@ -82,9 +83,10 @@ export function buildAsideMaterial({ plan, concept, quote, turnText, maxChars = 
     : '';
   const piece = normalizeQuote(quote);
   const selected = take('【学生选中的片段】', piece);
+  const quizItem = take('【学生答错的小测题】', clean(quiz));
   const lecture = take('【这部分当时的讲解】', stripReferenceLinks(turnText), (text, room) => fitAround(text, room, piece));
 
-  return [goal, agreed, asked, selected, lecture].filter(Boolean).join('\n\n');
+  return [goal, agreed, asked, selected, quizItem, lecture].filter(Boolean).join('\n\n');
 }
 
 /**
