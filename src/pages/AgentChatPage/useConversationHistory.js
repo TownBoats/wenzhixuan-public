@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { createHistoryStore } from '../../utils/historyStore.js';
+import { createHistoryStore, deriveTitle } from '../../utils/historyStore.js';
 import { projectV1Record } from '../../utils/historyV1.js';
 import { createConversationBackup } from '../../utils/dataBackup.js';
 import { conversationBackupToText } from '../../utils/conversationText.js';
@@ -198,6 +198,12 @@ export default function useConversationHistory({ session, storage } = {}) {
     return result;
   }, [ready, store]);
 
+  /** 一条已保存会话的标题（没有标题时按内容推导，同历史列表）；没存过返回空串。 */
+  const titleOf = useCallback((id) => {
+    const loaded = id ? store.loadById(id) : null;
+    return loaded?.ok ? loaded.record.title || deriveTitle(loaded.record) : '';
+  }, [store]);
+
   const exportConversation = useCallback((id, labels) => {
     if (!ready) return { ok: false, reason: 'busy' };
     // Exporting another saved conversation never interrupts or checkpoints the active run.
@@ -308,6 +314,7 @@ export default function useConversationHistory({ session, storage } = {}) {
 
     // ── 历史列表 ──
     conversations,
+    titleOf,
     listFailure,
     actionFailure,
     refreshConversations,

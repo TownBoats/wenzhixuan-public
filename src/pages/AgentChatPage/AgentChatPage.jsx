@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
@@ -15,7 +15,7 @@ import {
 } from '../../utils/promptMigration';
 import MessageContent from '../../components/MessageContent/MessageContent';
 import { ReferenceContext } from '../../components/References/referenceContext';
-import { asideMainRequest, asideQuestion, quizQuestionText, turnAnchor } from '../../utils/conversationState';
+import { asideMainRequest, asideQuestion, findReviewOriginal, quizQuestionText, turnAnchor } from '../../utils/conversationState';
 import { BrandLogo, Button, Icon, Textarea, cn } from '@/components/ui';
 import LessonPanel, { LAYOUT_SIDE, LAYOUT_TAB } from './LessonPanel';
 import { PREPARING, countQuestions, mergeQuestions } from './mergeQuestions';
@@ -27,7 +27,7 @@ import AsidePanel from './AsidePanel';
 import QuizEntry from './QuizEntry';
 import QuizPanel from './QuizPanel';
 import ReviewEntry from './ReviewEntry';
-import ReviewPanel from './ReviewPanel';
+import ReviewView from './ReviewView';
 import SelectionAsk from './SelectionAsk';
 import PlanBar from './PlanBar';
 import TeachingStyleBar from './TeachingStyleBar';
@@ -40,7 +40,8 @@ import { classifyTurnError } from './errorAdapter';
 import ContextWindowIndicator from './ContextWindowIndicator';
 import { contextToolDefinitions } from '../../agent/contextSchemas.js';
 import { latestContextUsage, measureContextTokens, resolveContextWindow } from '../../utils/contextWindow.js';
-import { downloadConversationText } from '../../utils/downloadBackup.js';
+import { downloadConversationText, downloadReviewHtml } from '../../utils/downloadBackup.js';
+import { buildReviewHtml, reviewFileName } from '../../utils/reviewHtml.js';
 
 /**
  * AgentChatPage：主聊天页面。
@@ -247,7 +248,7 @@ LessonTabs.propTypes = {
 };
 
 function AgentChatPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [inputText, setInputText] = useState('');
   const inputRef = useRef(null);
   const [optionHintDismissed, setOptionHintDismissed] = useState(false);
@@ -544,10 +545,21 @@ function AgentChatPage() {
     onOpen: openQuiz,
   };
 
-  // ── 复盘：入口同小测；V3 用只读面板呈现，V4 换成复盘视图 ──
+  // ── 复盘视图：宽屏占讲解区，窄屏占满主区域；讲解只隐藏不卸载，返回时回到原来的位置 ──
   const [reviewOpen, setReviewOpen] = useState(false);
   const reviewOpenerRef = useRef(null);
+  const lectureScrollRef = useRef(null);
   useEffect(() => setReviewOpen(false), [session.conversationId]);
+  useLayoutEffect(() => {
+    const root = scrollRef.current;
+    if (!root) return;
+    if (reviewOpen) {
+      root.scrollTop = 0;
+    } else if (lectureScrollRef.current !== null) {
+      root.scrollTop = lectureScrollRef.current;
+      lectureScrollRef.current = null;
+    }
+  }, [reviewOpen]);
   const reviewGenerating = session.reviewStatus.status === 'generating';
   const allTaught = Boolean(session.learningPlan?.concepts.length) && session.taughtConcepts.length === session.learningPlan.concepts.length;
   const reviewStale = Boolean(session.review) && session.review.afterTurnId !== (session.turns.at(-1)?.id ?? null);
@@ -557,6 +569,7 @@ function AgentChatPage() {
       return;
     }
     reviewOpenerRef.current = opener ?? null;
+    if (lectureScrollRef.current === null) lectureScrollRef.current = scrollRef.current?.scrollTop ?? 0;
     setReviewOpen(true);
     const current = sessionRef.current;
     // 第一次打开直接生成；已有复盘时先给他看，需要时再点“重新生成”
@@ -570,6 +583,91 @@ function AgentChatPage() {
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     });
   }, []);
+  /** 跳回讲这个概念的那一轮：先关视图（讲解回到原位），再跳；「回到原处」回到关视图时的位置。 */
+  const jumpFromReview = useCallback((turnId) => {
+    reviewOpenerRef.current = null;
+    flushSync(() => setReviewOpen(false));
+    jumpAnywhere({ anchor: turnAnchor(turnId) }, null);
+  }, [jumpAnywhere]);
+  const reviewFigures = useMemo(() => {
+    const blocks = new Map();
+    for (const turn of session.renderedTurns) {
+      for (const block of turn.blocks) {
+        const refId = block.type === 'tool' ? block.output?.refId : null;
+        if (refId && !blocks.has(refId)) blocks.set(refId, block);
+      }
+    }
+    const figures = new Map();
+    for (const [ref, item] of session.references) {
+      if (item.kind === 'figure' && blocks.has(ref)) figures.set(ref, { block: blocks.get(ref), number: item.number, title: item.title });
+    }
+    return figures;
+  }, [session.renderedTurns, session.references]);
+  const reviewOriginal = useCallback((source) => findReviewOriginal(sessionRef.current.turns, source), []);
+  const [reviewExportError, setReviewExportError] = useState(false);
+  /** 导出复盘的 HTML 副本：文案按当前语言；「附上原话」由学生勾选，默认不附。 */
+  const exportReview = useCallback((includeOriginals) => {
+    const current = sessionRef.current;
+    if (!current.review) return;
+    const title = history.titleOf(current.conversationId) || t('AgentChat.history.untitled');
+    const figures = new Map(
+      [...reviewFigures].map(([ref, item]) => [
+        ref,
+        { kind: item.block.toolName, number: item.number, title: item.title, html: item.block.output?.html, svg: item.block.output?.svg, viewBox: item.block.output?.viewBox },
+      ]),
+    );
+    const createdAt = current.review.createdAt
+      ? new Date(current.review.createdAt).toLocaleString(i18n.language, { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+      : '';
+    try {
+      const html = buildReviewHtml({
+        title,
+        review: current.review,
+        plan: current.learningPlan,
+        figures,
+        originalOf: reviewOriginal,
+        includeOriginals,
+        lang: i18n.language,
+        labels: {
+          title: t('AgentChat.review.title'),
+          eyebrow: t('AgentChat.review.htmlEyebrow'),
+          untitled: t('AgentChat.history.untitled'),
+          goal: (goal) => t('AgentChat.review.htmlGoal', { goal }),
+          createdAt: createdAt ? t('AgentChat.review.createdAt', { time: createdAt }) : '',
+          summary: t('AgentChat.review.summary'),
+          graph: t('AgentChat.review.graph'),
+          figuresTitle: t('AgentChat.review.figuresTitle'),
+          figure: (number, figureTitle) => t('AgentChat.references.figure', { number, title: figureTitle }),
+          needsNetwork: t('AgentChat.review.htmlNeedsNetwork'),
+          misconceptions: t('AgentChat.review.misconceptions'),
+          openPoints: t('AgentChat.review.openPoints'),
+          unknownConcept: t('AgentChat.quiz.unknownConcept'),
+          status: {
+            verified: t('AgentChat.plan.status.verified'),
+            claimed: t('AgentChat.plan.status.claimed'),
+            gap: t('AgentChat.plan.status.gap'),
+            unknown: t('AgentChat.plan.status.unknown'),
+          },
+          originalMissing: t('AgentChat.review.originalMissing'),
+          yourMessage: t('AgentChat.review.yourMessage'),
+          questionWas: (text) => t('AgentChat.review.questionWas', { text }),
+          youSkipped: t('AgentChat.review.youSkipped'),
+          youPicked: t('AgentChat.review.youPicked'),
+          youWrote: t('AgentChat.review.youWrote'),
+          footer: t('AgentChat.review.htmlFooter'),
+          footerWithOriginals: t('AgentChat.review.htmlFooterWithOriginals'),
+        },
+      });
+      downloadReviewHtml(html, reviewFileName(title, t('AgentChat.review.title')));
+      setReviewExportError(false);
+    } catch {
+      setReviewExportError(true);
+    }
+  }, [history, i18n.language, reviewFigures, reviewOriginal, t]);
+  const reviewConceptTurn = useCallback(
+    (conceptId) => sessionRef.current.references.get(`concept:${conceptId}`)?.anchor?.replace(/^turn:/, '') ?? null,
+    [],
+  );
   const reviewEntryProps = {
     available: quizAvailable && configReady,
     allTaught,
@@ -722,17 +820,20 @@ function AgentChatPage() {
             </Button>
           </div>
         </div>
+        {/* 复盘视图打开时只隐藏不卸载：返回时焦点要回到计划行 */}
         {!twoColumn && (
-          <PlanBar
-            key={session.conversationId ?? 'new'}
-            plan={session.learningPlan}
-            running={session.isRunning}
-            onRequestChange={handlePlanRequest}
-            quiz={quizEntryProps}
-            review={reviewEntryProps}
-          />
+          <div className={cn(reviewOpen && 'hidden')}>
+            <PlanBar
+              key={session.conversationId ?? 'new'}
+              plan={session.learningPlan}
+              running={session.isRunning}
+              onRequestChange={handlePlanRequest}
+              quiz={quizEntryProps}
+              review={reviewEntryProps}
+            />
+          </div>
         )}
-        {showTabs && (
+        {showTabs && !reviewOpen && (
           <LessonTabs tab={tab} waiting={latestWaiting} onSelect={switchTab} />
         )}
       </header>
@@ -829,9 +930,31 @@ function AgentChatPage() {
           id="lesson-lecture"
           className={cn(
             'col-start-1 row-start-1 mx-auto w-full min-w-0 max-w-3xl px-4 py-8 sm:px-6',
-            tab === 'questions' && 'hidden',
+            tab === 'questions' && !reviewOpen && 'hidden',
           )}
         >
+          {reviewOpen && (
+            <ReviewView
+              review={session.review}
+              status={session.reviewStatus}
+              plan={session.learningPlan}
+              names={conceptNames}
+              figures={reviewFigures}
+              originalOf={reviewOriginal}
+              conceptTurn={reviewConceptTurn}
+              stale={reviewStale}
+              ready={configReady}
+              onStart={() => session.createReview()}
+              onCancel={session.cancelReview}
+              onBack={closeReview}
+              onJumpTurn={jumpFromReview}
+              onAskConcept={askConcept}
+              onExport={exportReview}
+              exportError={reviewExportError}
+            />
+          )}
+          {/* 复盘视图打开时讲解只隐藏不卸载：图不重新加载，返回时回到原位 */}
+          <div className={cn(reviewOpen && 'hidden')}>
           {/* 恢复完成前不显示空态，避免「历史里明明有会话」却先闪一下空提示 */}
           {history.ready && renderedTurns.length === 0 && (
             <div className="flex min-h-[58vh] flex-col items-center justify-center gap-6 pb-10 text-center">
@@ -981,6 +1104,7 @@ function AgentChatPage() {
           })}
 
           </div>
+          </div>
         </div>
 
       {hasLesson && (
@@ -1021,12 +1145,12 @@ function AgentChatPage() {
           onExplain={handleExplain}
           height={viewportHeight}
           layout={twoColumn ? LAYOUT_SIDE : LAYOUT_TAB}
-          visible={twoColumn || tab === 'questions'}
+          visible={twoColumn || (tab === 'questions' && !reviewOpen)}
         />
       )}
 
       {/* 输入区吸附在正文底部，上沿渐隐，滚动时正文从它下面经过 */}
-      <footer className={cn('sticky bottom-0 z-10 col-start-1 row-start-2 bg-paper-50', tab === 'questions' && 'hidden', 'before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-gradient-to-t before:from-paper-50 before:to-paper-50/0')}>
+      <footer className={cn('sticky bottom-0 z-10 col-start-1 row-start-2 bg-paper-50', (tab === 'questions' || reviewOpen) && 'hidden', 'before:pointer-events-none before:absolute before:inset-x-0 before:-top-6 before:h-6 before:bg-gradient-to-t before:from-paper-50 before:to-paper-50/0')}>
         {viewingReference && (
           <div className="pointer-events-none absolute inset-x-0 bottom-full z-10 mb-2 flex justify-center">
             <Button intent="primary" size="sm" className="pointer-events-auto shadow-lift" onClick={goBack}>
@@ -1105,7 +1229,7 @@ function AgentChatPage() {
       </div>
       </main>
 
-      <SelectionAsk rootRef={scrollRef} enabled={history.ready && renderedTurns.length > 0} onAsk={askQuote} />
+      <SelectionAsk rootRef={scrollRef} enabled={history.ready && renderedTurns.length > 0 && !reviewOpen} onAsk={askQuote} />
 
       {openAside && (
         <AsidePanel
@@ -1153,21 +1277,6 @@ function AgentChatPage() {
           }}
           onAsk={askQuizQuestion}
           onClose={() => closeQuiz()}
-        />
-      )}
-
-      {reviewOpen && (
-        <ReviewPanel
-          review={session.review}
-          status={session.reviewStatus}
-          names={conceptNames}
-          plan={session.learningPlan}
-          figures={session.references}
-          stale={reviewStale}
-          ready={configReady}
-          onStart={() => session.createReview()}
-          onCancel={session.cancelReview}
-          onClose={closeReview}
         />
       )}
 

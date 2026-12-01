@@ -1611,6 +1611,30 @@ export function buildReviewSource(turns, quizzes) {
 }
 
 /**
+ * 复盘误解的来源 → 当时的原话（只在应用内展开显示）。
+ * 题目：`{ kind:'question', question, answer, picked, skipped }`；消息：`{ kind:'message', text }`；
+ * 轮次或题目已不存在（例如重试作废）时返回 null。
+ */
+export function findReviewOriginal(turns, source) {
+  const turn = (Array.isArray(turns) ? turns : []).find((item) => item?.id === source?.turnId);
+  if (!turn) return null;
+  if (source.questionId) {
+    const question = (turn.questions ?? []).find((item) => item.id === source.questionId);
+    if (!question || isSuperseded(question)) return null;
+    return {
+      kind: 'question',
+      question: stripGate(question.text).trim(),
+      answer: question.state === QUESTION_STATE.ANSWERED ? stripGate(question.answer).trim() : '',
+      picked: Boolean(question.selectedLevel),
+      skipped: question.state === QUESTION_STATE.SKIPPED,
+    };
+  }
+  const message = turn.userMessage;
+  const text = message?.source === 'input' ? message.text : message?.requestText;
+  return stripGate(text).trim() ? { kind: 'message', text: stripGate(text).trim() } : null;
+}
+
+/**
  * 出题材料的来源：讲过的概念（按计划顺序）及各自成为当前概念那一轮的讲解。
  * 没有计划或没讲过的概念时返回 null。
  */
