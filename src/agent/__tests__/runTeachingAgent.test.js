@@ -15,7 +15,7 @@ import http from 'node:http';
 import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
 
 import { composeTeaching, createModes, getMode } from '../modes.js';
-import { resolveRunReason, runTeachingAgent } from '../runTeachingAgent.js';
+import { MAX_STEPS, resolveRunReason, runTeachingAgent } from '../runTeachingAgent.js';
 import { runModelTurn } from '../modelAdapter.js';
 
 /** Node 侧不能 import `modePrompts.js`（含 `?raw`），只能自己读 md 再装配。 */
@@ -249,22 +249,22 @@ test('无效参数修正一次：第一次非法不停、第二次合法才停',
 });
 
 // ── 用例 5：超步数 → limit_reached，已完成内容保留 ────
-test('超步数：连续三步拿不到 await_user → limit_reached，协议消息保留', async () => {
+test('超步数：连续 MAX_STEPS 步拿不到 await_user → limit_reached，协议消息保留', async () => {
   // 为什么不用「合法调用」构造：合法调用在第 1 步就带 nextAction:'await_user'，
-  // askQuestionReady 立即停止，永远到不了第 3 步。所以每步都给非法参数（缺 question）。
+  // askQuestionReady 立即停止，永远到不了上限。所以每步都给非法参数（缺 question）。
   const invalid = () => toolScript([{ input: { context: '缺 question' } }]);
   const { result, events, calls } = await runAgent({
-    scripts: [invalid(), invalid(), invalid(), invalid()],
+    scripts: Array.from({ length: MAX_STEPS + 1 }, invalid),
   });
 
-  assert.equal(calls, 3, '步数上限生效：只允许 3 步');
-  assert.equal(result.stepCount, 3);
+  assert.equal(calls, MAX_STEPS, `步数上限生效：只允许 ${MAX_STEPS} 步`);
+  assert.equal(result.stepCount, MAX_STEPS);
   assert.equal(result.reason, 'limit_reached');
   assert.equal(result.awaitingUser, false);
   assert.equal(result.finishReason, 'tool-calls');
 
   const completed = events.filter((e) => e.type === 'tool-completed');
-  assert.equal(completed.length, 3);
+  assert.equal(completed.length, MAX_STEPS);
   assert.equal(completed.every((e) => e.output.reason === 'invalid_input'), true);
   assert.equal(typesOf(events).at(-1), 'run-finished');
   assert.equal(events.at(-1).reason, 'limit_reached');
@@ -677,3 +677,38 @@ test('同一步先画图再提问：latest_figure 变成真实编号，未知引
   assert.match(output('f2').notice, /fig-zzzzzz/);
   assert.match(seen[0], /【题目引用的内容】\n图「树状图」/);
 });
+
+// ── 先配图：退回后不停，画图并重提（2026-12-01）────────────
+const SVG =
+  '<svg role="img" viewBox="0 0 680 120" width="100%"><title>树</title><desc>五个节点</desc>' +
+  '<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5"/></marker></defs>' +
+  '<rect x="40" y="40" width="105" height="44" rx="8"/></svg>';
+const rawCall = (toolName, input) => {
+  callSequence += 1;
+  return { type: 'tool-call', toolCallId: `call_${callSequence}`, toolName, input: JSON.stringify(input) };
+};
+const TREE_QUESTION = '一棵二叉搜索树依次存放 10、5、15、3、7，查找 7 要比较几次？';
+
+test('先配图：同一步一题通过、一题被退回时不停；下一步画图并带 latest_figure 重提', async () => {
+  const { result, events, calls } = await runAgent({
+    scripts: [
+      [rawCall('ask_question', { question: '闭包是什么？', context: '无', answer: '无' }), rawCall('ask_question', { question: TREE_QUESTION, context: '无', answer: '3 次' }), finish('tool-calls')],
+      [rawCall('explain_card', { title: '五个节点的树', svg: SVG }), rawCall('ask_question', { question: TREE_QUESTION, context: '无', answer: '3 次', refs: ['latest_figure'] }), finish('tool-calls')],
+      textScript('late', ['不该走到这里']),
+    ],
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.awaitingUser, true);
+  const outputs = events.filter((e) => e.type === 'tool-completed' && (e.output?.questionId || e.output?.reason)).map((e) => e.output);
+  assert.deepEqual(outputs.map((o) => o.status), ['ready', 'rejected', 'ready']);
+  assert.equal(outputs[1].reason, 'needs_figure');
+  assert.match(outputs[2].refs?.[0] ?? '', /^fig-/);
+});
+
+test('先配图：模型不画图、原样重提即放行，不会卡住', async () => {
+  const ask = () => [rawCall('ask_question', { question: TREE_QUESTION, context: '无', answer: '3 次' }), finish('tool-calls')];
+  const { result, calls } = await runAgent({ scripts: [ask(), ask(), textScript('late', ['多余'])] });
+  assert.equal(calls, 2);
+  assert.equal(result.awaitingUser, true);
+});
+

@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import {
   CONTEXT_MAX_LENGTH,
   QUESTION_MAX_LENGTH,
+  REJECT_NEEDS_FIGURE,
   createAskQuestionTool,
+  looksStructural,
   validateAskQuestionInput,
 } from '../tools/askQuestion.js';
 
@@ -251,4 +253,41 @@ test('工具对象带 description 与 inputSchema（给模型看的形状）', (
   assert.equal(typeof askTool.description, 'string');
   assert.ok(askTool.description.includes('不要在正文里写问题'));
   assert.equal(typeof askTool.inputSchema, 'object');
+});
+
+// ────────────────────────────── 先配图（2026-12-01） ──────────────────────────────
+
+test('looksStructural：结构词或 3 个以上数字才算', () => {
+  for (const text of ['二叉搜索树依次存放这些值，查找要比较几次？', '数组里第二大的数是多少？', '依次存放 10、5、15，最大值？']) {
+    assert.equal(looksStructural(text), true, text);
+  }
+  for (const text of ['闭包捕获的是什么？', '1 和 2 哪个大？', '用自己的话说说导数的意思']) {
+    assert.equal(looksStructural(text), false, text);
+  }
+});
+
+test('结构类题目本轮没图：退回一次，原样重提放行；有图或有引用直接放行；不提供 hasFigure 时不检查', async () => {
+  const question = '一棵二叉搜索树依次存放 10、5、15、3、7，查找 7 要比较几次？';
+  const build = (hasFigure, refs = []) =>
+    createAskQuestionTool({
+      mode: SOCRATIC,
+      optionConfig: OPTION_CONFIG,
+      optionSystemPrompt: 'p',
+      generateOptions: createSpy({ status: 'ready', options: READY_OPTIONS }).fn,
+      resolveRefs: () => ({ refs, unknown: [] }),
+      hasFigure,
+    });
+
+  const tool = build(() => false);
+  const first = await tool.execute({ question, context: '无', answer: '3 次' }, { toolCallId: 'a' });
+  assert.equal(first.status, 'rejected');
+  assert.equal(first.reason, REJECT_NEEDS_FIGURE);
+  assert.match(first.message, /latest_figure/);
+  assert.equal((await tool.execute({ question: '闭包是什么？', context: '无', answer: '无' }, { toolCallId: 'b' })).status, 'ready', '非结构题不退');
+  const again = await tool.execute({ question, context: '无', answer: '3 次' }, { toolCallId: 'c' });
+  assert.equal(again.status, 'ready', '同一道题只退一次');
+
+  assert.equal((await build(() => true).execute({ question, context: '无', answer: '无' }, { toolCallId: 'd' })).status, 'ready');
+  assert.equal((await build(() => false, ['fig-abc123']).execute({ question, context: '无', answer: '无' }, { toolCallId: 'e' })).status, 'ready');
+  assert.equal((await build(undefined).execute({ question, context: '无', answer: '无' }, { toolCallId: 'f' })).status, 'ready');
 });

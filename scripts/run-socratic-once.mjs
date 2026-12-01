@@ -262,7 +262,7 @@ async function main() {
       line('模型没有调用 ask_question：它可能把问题写进了正文，或端点不支持工具调用。');
       line(`结束原因=${result.reason}，步数=${result.stepCount}。若正文里有问题文本，说明教学指令压不住"直接讲解"。`);
     } else if (result.reason === 'limit_reached') {
-      line('3 步用完仍未拿到 next_action=await_user：检查工具结果是否被拒（见上面的「拒绝」行）。');
+      line('步数上限用完仍未拿到 next_action=await_user：检查工具结果是否被拒（见上面的「拒绝」行）。');
     } else {
       line('工具已执行但判据未全过：见上面每一项的 detail。');
     }

@@ -48,6 +48,8 @@ function AskQuestionTrace({ block }) {
   const { t } = useTranslation();
 
   if (block.status !== 'failed' && block.output?.status !== 'rejected') return null;
+  // “先配图”的退回是给导师的内部提醒，不是失败，学生不需要看到
+  if (block.output?.reason === 'needs_figure') return null;
 
   return (
     <p className="flex items-center gap-1.5 px-1 text-caption text-ink-300">

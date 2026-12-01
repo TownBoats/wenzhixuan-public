@@ -31,6 +31,21 @@ export const REJECT_INVALID_INPUT = 'invalid_input';
 export const REJECT_DUPLICATE_QUESTION = 'duplicate_question';
 export const REJECT_MODE_NOT_ALLOWED = 'mode_not_allowed';
 export const REJECT_INTERNAL_ERROR = 'internal_error';
+/** 题干像在描述结构、本轮却没有图：退回一次，提醒先画图（同一道题只退一次）。 */
+export const REJECT_NEEDS_FIGURE = 'needs_figure';
+
+export const NEEDS_FIGURE_MESSAGE =
+  '这道题要学生在脑中搭出结构或记住多个数值，本轮还没有图。请先用讲解卡片在正文画出题目已给出的样子（只画已知条件，不画答案），' +
+  '用一两句话引出这张图，再重新提问并在 refs 写 latest_figure；同一步被退回的其他题也一起重新提问。确实不需要图时，原样再提一次即可。';
+
+/** 结构词：出现即视为需要在脑中搭结构。 */
+const STRUCTURE_RE = /树|节点|结点|数组|链表|有向图|无向图|顶点|区间|坐标|三角形|电路|表格|矩阵/;
+
+/** 题干是否像在描述结构：含结构词，或出现 3 个及以上数字。 */
+export function looksStructural(question) {
+  const text = String(question ?? '');
+  return STRUCTURE_RE.test(text) || (text.match(/\d+(?:\.\d+)?/g) ?? []).length >= 3;
+}
 
 /** 给模型看的工具描述：只说用途与边界，参数规则交给 schema。 */
 export const ASK_QUESTION_DESCRIPTION =
@@ -131,6 +146,7 @@ function createQuestionId() {
  * @param {Function} [params.getRemainingMs]   主运行剩余时间，用于夹住副模型预算
  * @param {Function} [params.resolveRefs]      解析引用，返回 { refs, unknown }；缺省时忽略引用
  * @param {Function} [params.buildContext]     把主模型的补充说明扩展为完整教学材料；缺省时只用补充说明
+ * @param {() => boolean} [params.hasFigure]   本轮是否已画图；提供时启用“先配图”的一次性退回
  * @param {(record: Object) => void} [params.onDebug] 调试记录回调
  * @returns {Object} AI SDK 工具对象
  */
@@ -142,10 +158,12 @@ export function createAskQuestionTool({
   getRemainingMs,
   resolveRefs,
   buildContext,
+  hasFigure,
   onDebug,
 } = {}) {
   const resultsByCallId = new Map();
   const askedTexts = new Set();
+  const remindedTexts = new Set();
 
   const remember = (toolCallId, result) => {
     if (toolCallId) resultsByCallId.set(toolCallId, result);
@@ -180,12 +198,25 @@ export function createAskQuestionTool({
       if (askedTexts.has(checked.question)) {
         return remember(toolCallId, { status: 'rejected', reason: REJECT_DUPLICATE_QUESTION });
       }
-      askedTexts.add(checked.question);
 
-      // ── 5. 问题 ID 由程序生成 ──
-      const questionId = createQuestionId();
       // 引用有误只忽略，不影响问题
       const { refs, unknown } = resolveRefs?.(checked.refs) ?? { refs: [], unknown: [] };
+
+      // ── 5. 先配图：结构类题目本轮没图也没引用图时退回一次；不记入去重，原样重提即放行 ──
+      if (
+        typeof hasFigure === 'function' &&
+        refs.length === 0 &&
+        !remindedTexts.has(checked.question) &&
+        looksStructural(checked.question) &&
+        !hasFigure()
+      ) {
+        remindedTexts.add(checked.question);
+        return remember(toolCallId, { status: 'rejected', reason: REJECT_NEEDS_FIGURE, message: NEEDS_FIGURE_MESSAGE });
+      }
+      askedTexts.add(checked.question);
+
+      // ── 6. 问题 ID 由程序生成 ──
+      const questionId = createQuestionId();
       const referenceFields = {
         ...(refs.length > 0 ? { refs } : {}),
         ...(unknown.length > 0 ? { notice: `以下引用不存在，已忽略：${unknown.join('、')}` } : {}),
