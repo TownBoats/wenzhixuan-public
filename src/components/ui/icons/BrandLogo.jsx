@@ -3,42 +3,66 @@ import { cn } from '../cn';
 import { baseSvgProps } from './svgProps';
 
 /**
- * BrandLogo — 戴方框眼镜的小笑脸（"问知"拟人化）
+ * BrandLogo — 顶着嫩芽的小脑袋（"问知"拟人化）
  *
- * 是问知轩的人格化锚点。头像随对话状态变脸：
- *   - default  常态笑脸
- *   - thinking 闭眼 + 三点
- *   - error    歪嘴 + 一只眼睛眨着
- *   - happy    开心眯眼大笑
+ * 是问知轩的人格化锚点。嫩芽呼应五档生长（种子 → 森林），
+ * 头顶的芽和脸一起随对话状态变化：
+ *   - default  双叶嫩芽 + 常态笑脸
+ *   - thinking 芽卷成问号 + 眼睛上瞟
+ *   - error    双叶耷拉 + 一只眼眯着、波浪嘴
+ *   - happy    双叶竖起 + 眯眼大笑
+ *
+ * 小尺寸（20–24px）只靠头形 + 芽的轮廓辨认，眼睛用实心圆点保证可读。
  *
  * @example
  *   <BrandLogo size={48} />
  *   <BrandLogo size={32} expression="thinking" />
  */
+const leaf = (d) => <path d={d} fill="currentColor" fillOpacity="0.2" />;
+const eye = (cx, cy) => <circle cx={cx} cy={cy} r="1" fill="currentColor" stroke="none" />;
+
 const expressionPaths = {
   default: {
-    leftEye:  <circle cx="8.5"  cy="11.5" r="0.6" fill="currentColor" stroke="none" />,
-    rightEye: <circle cx="15.5" cy="11.5" r="0.6" fill="currentColor" stroke="none" />,
-    mouth:    <path d="M9 16 Q12 18.5 15 16" />,
-    extra:    null,
+    sprout: (
+      <>
+        <path d="M12 6 V3.6" />
+        {leaf('M12 4.4 Q12.8 1.8 16 2 Q15.4 4.8 12 4.4 Z')}
+        {leaf('M12 4.8 Q11.2 2.8 8.6 3 Q9 5.2 12 4.8 Z')}
+      </>
+    ),
+    leftEye:  eye(9.2, 13.6),
+    rightEye: eye(14.8, 13.6),
+    mouth:    <path d="M9.8 17 Q12 18.6 14.2 17" />,
   },
   thinking: {
-    leftEye:  <path d="M7.5 11.5 H9.5" />,
-    rightEye: <path d="M14.5 11.5 H16.5" />,
-    mouth:    <path d="M10 16.5 H14" />,
-    extra:    <g><circle cx="10" cy="6" r="0.5" fill="currentColor" stroke="none" /><circle cx="12" cy="5" r="0.5" fill="currentColor" stroke="none" /><circle cx="14" cy="6" r="0.5" fill="currentColor" stroke="none" /></g>,
+    sprout:   <path d="M9.4 3.6 Q9.4 1.2 12 1.2 Q14.6 1.2 14.6 3.2 Q14.6 4.4 13.1 5 Q12 5.4 12 6" />,
+    leftEye:  eye(10.2, 12.6),
+    rightEye: eye(15.6, 12.6),
+    mouth:    <path d="M10.8 17.6 H13.2" />,
   },
   error: {
-    leftEye:  <circle cx="8.5"  cy="11.5" r="0.6" fill="currentColor" stroke="none" />,
-    rightEye: <path d="M14.5 11.5 H16.5" />,
-    mouth:    <path d="M9 17 Q12 15.5 15 17" />,
-    extra:    null,
+    sprout: (
+      <>
+        <path d="M12 6 V3.8" />
+        {leaf('M12 4.2 Q14.6 3.6 15.8 5.8 Q13.2 6.4 12 4.2 Z')}
+        {leaf('M12 4.6 Q9.8 4.2 8.6 6.2 Q11 6.6 12 4.6 Z')}
+      </>
+    ),
+    leftEye:  eye(9.2, 13.6),
+    rightEye: <path d="M14 13.6 H15.8" />,
+    mouth:    <path d="M9.6 17.8 Q10.8 16.7 12 17.6 Q13.2 18.5 14.4 17.4" />,
   },
   happy: {
-    leftEye:  <path d="M7.5 12 Q8.5 10.5 9.5 12" />,
-    rightEye: <path d="M14.5 12 Q15.5 10.5 16.5 12" />,
-    mouth:    <path d="M8.5 15 Q12 19 15.5 15" />,
-    extra:    null,
+    sprout: (
+      <>
+        <path d="M12 6 V3.2" />
+        {leaf('M12 4 Q12.4 1.2 15.4 0.9 Q15.4 3.8 12 4 Z')}
+        {leaf('M12 4.2 Q11.6 1.6 8.6 1.4 Q8.8 4 12 4.2 Z')}
+      </>
+    ),
+    leftEye:  <path d="M8 14 Q9.2 12.4 10.4 14" />,
+    rightEye: <path d="M13.6 14 Q14.8 12.4 16 14" />,
+    mouth:    <path d="M9.4 16.4 Q12 19.6 14.6 16.4 Z" fill="currentColor" fillOpacity="0.2" />,
   },
 };
 
@@ -57,14 +81,11 @@ function BrandLogo({ size = 32, className, expression = 'default', title, ...res
       className={cn('text-ink-900 shrink-0', className)}
       {...rest}
     >
-      <circle cx="12" cy="12" r="9.5" />
-      <rect x="5"  y="9.5" width="5" height="4" rx="1.2" />
-      <rect x="14" y="9.5" width="5" height="4" rx="1.2" />
-      <line x1="10" y1="11.5" x2="14" y2="11.5" />
+      <circle cx="12" cy="14" r="8" />
+      {expr.sprout}
       {expr.leftEye}
       {expr.rightEye}
       {expr.mouth}
-      {expr.extra}
     </svg>
   );
 }

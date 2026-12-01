@@ -405,7 +405,7 @@ function BrandSection() {
     <Section
       id="brand"
       title="08 · BrandLogo"
-      description="戴方框眼镜的小笑脸 — 4 种表情对应助手 4 种状态。"
+      description="顶着嫩芽的小脑袋 — 芽和表情一起变化，对应助手 4 种状态（思考时芽卷成问号）。"
     >
       <div className="grid grid-cols-4 gap-6">
         {[

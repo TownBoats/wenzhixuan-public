@@ -86,6 +86,6 @@ E5 规则已确认（2026-11-29）；任务细节见 [TASKS](tasks/teaching-phas
 ## 6. 协作约定
 
 - 用中文回复。每个任务逐项实现、验证、同步文档，并给出试验步骤；用户说“通过”才提交该任务。
-- 推送、合并、发布只在用户明确要求时做。用户本地改动（目前 `BrandLogo.jsx`、`DesignPreview.jsx`）不放进任务提交。
+- 推送、合并、发布只在用户明确要求时做。用户本地改动不放进任务提交，除非用户要求单独提交。
 - 真实端点凭据只经环境变量使用，不写入仓库或文档；评估命令：`PROBE_BASE_URL=… PROBE_API_KEY=… PROBE_MODEL=… node scripts/eval-teaching.mjs`（默认模型扮演学生，`PROBE_SCENARIO=switch` 为切换场景）。
 - 需要用户拍板的事，给出建议选项，用户可整体“按建议”。
