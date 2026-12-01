@@ -279,6 +279,7 @@ test('出题服务：核对对不上的题丢弃并重新编号；不足 2 题�
   const partial = await run(quizFetch(three, { q1: 0, q2: 0, q3: 2 }));
   assert.equal(partial.status, 'ok');
   assert.equal(partial.dropped, 1);
+  assert.deepEqual(partial.rejected.map((item) => [item.text, item.answerIndex, item.checkedIndex]), [['二', 1, 0]], '丢弃的题带核对答案，供评估');
   assert.deepEqual(partial.questions.map((item) => [item.id, item.text]), [['q1', '一'], ['q2', '三']]);
 
   const tooFew = await run(quizFetch(three, { q1: 0, q2: -1, q3: 1 }));

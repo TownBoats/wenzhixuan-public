@@ -13,6 +13,9 @@
  *     script = 沿用预先写好的动作（与 2026-11-27 及以前的评估同口径，回答不看题目）。
  *   PROBE_STUDENT_MODEL 学生模型名（默认同主模型）；PROBE_TURNS 模型学生的轮数（默认 6，首轮固定为开场白）。
  *
+ *   PROBE_PHASE3=0 跳过三期功能（默认开）：每个主题教完后问一次概念浮窗、出一组小测（学生答错最后一题后交卷）、
+ *     生成一份复盘，统计浮窗篇幅、小测题数与核对丢弃、复盘条目被校验丢弃的比例；题目与复盘供人工抽查。
+ *
  * 对话写入 scripts/eval-teaching.output.json（已被 Git 忽略，不含端点与密钥），供人工评判。
  * 程序只统计结构指标；教学质量由人判断。退出码：0 = 跑完；1 = 配置缺失或全部轮次失败。
  */
@@ -25,9 +28,16 @@ import { normalizeEndpoint } from '../src/agent/modelAdapter.js';
 import { composeTeaching, createModes, getModeForStyle } from '../src/agent/modes.js';
 import { contextToolDefinitions } from '../src/agent/contextSchemas.js';
 import { runTeachingAgent } from '../src/agent/runTeachingAgent.js';
+import { buildQuizMaterial, generateQuiz } from '../src/agent/services/generateQuiz.js';
+import { generateReview } from '../src/agent/services/generateReview.js';
+import { streamAside } from '../src/agent/services/sideCall.js';
 import { estimateContextTokens } from '../src/utils/contextWindow.js';
 import {
+  asideQuestion,
+  buildAsideRequest,
   buildModelContext,
+  buildQuizSource,
+  buildReviewSource,
   collectStudentTexts,
   createInitialState,
   projectLearningPlan,
@@ -42,6 +52,7 @@ const OPTION_MODEL = (process.env.PROBE_OPTION_MODEL || MODEL).trim();
 const STUDENT_MODEL = (process.env.PROBE_STUDENT_MODEL || MODEL).trim();
 const SCRIPTED = process.env.PROBE_STUDENT === 'script';
 const MODEL_TURNS = Math.max(1, Number(process.env.PROBE_TURNS) || 6);
+const PHASE3 = process.env.PROBE_PHASE3 !== '0';
 if (!BASE_URL || !API_KEY || !MODEL) {
   console.error('缺少环境变量。需要 PROBE_BASE_URL / PROBE_API_KEY / PROBE_MODEL 三个都设置。');
   process.exit(1);
@@ -326,6 +337,76 @@ async function run(state, runMode = mode) {
   return { state: next, result, option, estimate, durationMs: Date.now() - started };
 }
 
+/** 正文字数：去掉代码块、块公式与表格行后的字符数（不含空白）。 */
+const proseChars = (text) =>
+  [...String(text ?? '').replace(/```[^]*?```/g, '').replace(/\$\$[^]*?\$\$/g, '').split('\n').filter((line) => !line.trim().startsWith('|')).join('').replace(/\s/g, '')].length;
+
+/**
+ * 三期功能：概念浮窗一次、小测一组（学生答错最后一题）、复盘一份。只用产品代码，结果供人工抽查。
+ */
+async function runPhase3(state) {
+  const config = { endpoint: BASE_URL, apiKey: API_KEY, model: MODEL };
+  const record = {};
+  let next = state;
+  const plan = projectLearningPlan(next.turns);
+  const turn = next.turns.at(-1);
+  if (!plan || !turn) return { record: { skipped: '没有计划' }, state: next };
+
+  // 浮窗：问计划里下一个概念（没有就问当前概念）
+  const index = plan.concepts.findIndex((item) => item.id === plan.currentConceptId);
+  const concept = plan.concepts[index + 1] ?? plan.concepts[index] ?? plan.concepts[0];
+  const anchor = { conceptId: concept.id };
+  next = reduceSession(next, { type: 'ASIDE_STARTED', turnId: turn.id, asideId: 'eval-aside', runId: 'eval-aside-run', anchor, question: asideQuestion(anchor, concept.name), createdAt: Date.now() });
+  let started = Date.now();
+  const aside = await streamAside({ callId: 'eval-aside-run', config, system: skill('aside.md').trim(), messages: buildAsideRequest(next.turns, turn.id, 'eval-aside') });
+  record.aside = { concept: concept.name, status: aside.status, detail: aside.detail ? safe(aside.detail) : undefined, prose: aside.text ? proseChars(aside.text) : null, asksBack: /[？?]\s*$/.test((aside.text ?? '').trim()), durationMs: Date.now() - started, text: aside.text ?? '' };
+
+  // 小测：答错最后一题后交卷
+  const quizSource = buildQuizSource(next.turns);
+  if (quizSource) {
+    started = Date.now();
+    const quiz = await generateQuiz({ config, system: skill('quiz.md').trim(), material: buildQuizMaterial(quizSource), conceptIds: quizSource.concepts.map((item) => item.id), conventions: quizSource.plan.conventions });
+    record.quiz = { status: quiz.status, detail: quiz.detail ? safe(quiz.detail) : undefined, count: quiz.questions?.length ?? 0, dropped: quiz.dropped ?? null, durationMs: Date.now() - started, questions: quiz.questions ?? [], rejected: quiz.rejected ?? [] };
+    if (quiz.status === 'ok') {
+      next = reduceSession(next, { type: 'QUIZ_CREATED', quizId: 'eval-quiz', createdAt: Date.now(), questions: quiz.questions });
+      const answers = quiz.questions.map((question, at) => (at === quiz.questions.length - 1 ? (question.answerIndex + 1) % question.options.length : question.answerIndex));
+      next = reduceSession(next, { type: 'QUIZ_SUBMITTED', quizId: 'eval-quiz', answers, submittedAt: Date.now() });
+      record.quiz.results = next.quizzes?.[0]?.results ?? [];
+    }
+  } else {
+    record.quiz = { status: 'skipped', count: 0 };
+  }
+
+  // 复盘
+  const reviewSource = buildReviewSource(next.turns, next.quizzes);
+  if (reviewSource) {
+    started = Date.now();
+    const review = await generateReview({ config, system: skill('review.md').trim(), source: reviewSource });
+    const kept = review.review
+      ? review.review.concepts.length + review.review.concepts.reduce((sum, item) => sum + item.figures.length + item.misconceptions.length, 0)
+      : 0;
+    const dropped = review.dropped ? Object.values(review.dropped).reduce((sum, value) => sum + value, 0) : 0;
+    const textAll = JSON.stringify(review.review ?? {});
+    record.review = {
+      status: review.status,
+      detail: review.detail ? safe(review.detail) : undefined,
+      concepts: review.review?.concepts.length ?? 0,
+      misconceptions: review.review?.concepts.reduce((sum, item) => sum + item.misconceptions.length, 0) ?? 0,
+      dropped: review.dropped ?? null,
+      droppedRatio: kept + dropped > 0 ? Number((dropped / (kept + dropped)).toFixed(2)) : 0,
+      numberRefs: textAll.match(/作答\s*\d|[第题]\s*\d+\s*[题道]?|答案\s*\d/g)?.length ?? 0,
+      thirdPerson: textAll.match(/学生|该生/g)?.length ?? 0,
+      durationMs: Date.now() - started,
+      content: review.review ?? null,
+      answers: reviewSource.answers.map((answer) => ({ number: answer.number, kind: answer.kind, conceptId: answer.conceptId, question: answer.question, text: answer.text })),
+    };
+  } else {
+    record.review = { status: 'skipped' };
+  }
+  console.log(`  三期：浮窗 ${record.aside.status}（正文 ${record.aside.prose ?? '-'} 字）；小测 ${record.quiz.status} ${record.quiz.count} 题（核对丢弃 ${record.quiz.dropped ?? '-'}）；复盘 ${record.review.status}（${record.review.concepts ?? 0} 个概念，误解 ${record.review.misconceptions ?? 0}，丢弃比例 ${record.review.droppedRatio ?? '-'}）`);
+  return { record, state: next };
+}
+
 async function runTopic(key) {
   let state = createInitialState({ conversationId: 'eval', mode: 'socratic' });
   const turns = [];
@@ -418,10 +499,13 @@ async function runTopic(key) {
     }
   }
 
+  let phase3 = null;
+  if (PHASE3) ({ record: phase3 } = await runPhase3(state));
+
   const references = projectReferences(state.turns);
   // 图的链接要能跳到；概念链接（三期 V1 起计划里的概念都可链，打开浮窗）另行统计
   const links = turns.flatMap((turn) => [...(turn.text ?? '').matchAll(/\]\(#ref:([^)\s]*)\)/g)].map((match) => match[1]));
-  return { key, turns, rollback, links, brokenLinks: links.filter((ref) => !references.has(ref)) };
+  return { key, turns, rollback, links, brokenLinks: links.filter((ref) => !references.has(ref)), phase3 };
 }
 
 const topics = [];
@@ -476,6 +560,16 @@ const summary = {
   '概念链接计划外/同轮重复': `${all.reduce((sum, turn) => sum + (turn.conceptLinks?.unknown.length ?? 0), 0)}/${all.reduce((sum, turn) => sum + (turn.conceptLinks?.repeated.length ?? 0), 0)}`,
   '占用估算/接口用量（仅单步轮）': withUsage.map((turn) => `${turn.estimate}/${turn.usage.inputTokens}`).join(' ') || '无',
   未注册工具续聊: topics[0]?.rollback ?? '未跑',
+  ...(PHASE3
+    ? {
+        '浮窗（状态/正文字数/反问）': topics.map((topic) => `${topic.key}:${topic.phase3?.aside?.status ?? '-'}/${topic.phase3?.aside?.prose ?? '-'}/${topic.phase3?.aside?.asksBack ? '是' : '否'}`).join(' '),
+        '小测（状态/题数/核对丢弃）': topics.map((topic) => `${topic.key}:${topic.phase3?.quiz?.status ?? '-'}/${topic.phase3?.quiz?.count ?? 0}/${topic.phase3?.quiz?.dropped ?? '-'}`).join(' '),
+        '复盘（状态/概念/误解/丢弃比例/编号/第三人称）': topics.map((topic) => {
+          const review = topic.phase3?.review ?? {};
+          return `${topic.key}:${review.status ?? '-'}/${review.concepts ?? 0}/${review.misconceptions ?? 0}/${review.droppedRatio ?? '-'}/${review.numberRefs ?? '-'}/${review.thirdPerson ?? '-'}`;
+        }).join(' '),
+      }
+    : {}),
 };
 console.log(JSON.stringify(summary, null, 2));
 writeFileSync(new URL('./eval-teaching.output.json', import.meta.url), JSON.stringify({ summary, topics }, null, 2).split(API_KEY).join('***').split(BASE_URL).join('<endpoint>'));

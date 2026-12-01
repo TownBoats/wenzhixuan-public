@@ -190,7 +190,11 @@ export async function generateQuiz({
 
   const kept = drafted.value.filter((question) => checked.value.get(question.id) === question.answerIndex);
   const dropped = drafted.value.length - kept.length;
-  if (kept.length < 2) return { status: SIDE_INVALID, detail: 'unverified', dropped };
+  // 被丢弃的题与核对给出的答案：只供评估脚本人工判断核对是否拦对，会话层不保存
+  const rejected = drafted.value
+    .filter((question) => !kept.includes(question))
+    .map((question) => ({ ...question, checkedIndex: checked.value.get(question.id) ?? null }));
+  if (kept.length < 2) return { status: SIDE_INVALID, detail: 'unverified', dropped, rejected };
   const renumbered = kept.map((question, index) => ({ ...question, id: `q${index + 1}` }));
-  return { status: SIDE_OK, questions: shuffleOptions(renumbered, random), dropped };
+  return { status: SIDE_OK, questions: shuffleOptions(renumbered, random), dropped, rejected };
 }
