@@ -23,6 +23,22 @@
       "loadDefault": "Load Default Config"
     },
     "AgentChat": {
+      "retry": {
+        "retry": "Retry",
+        "edit": "Edit",
+        "editLabel": "Edit this message",
+        "send": "Send",
+        "cancel": "Cancel",
+        "confirm": "Retry anyway",
+        "confirmTitle": "Retrying deletes content",
+        "confirmBody": "This reply will be replaced, and the following will be deleted for good: {{items}}.",
+        "separator": ", ",
+        "figures": "{{count}} figure(s)",
+        "answered": "{{count}} answered question(s)",
+        "asides": "{{count}} side note(s)",
+        "quizzes": "{{count}} quiz(zes)",
+        "review": "the review"
+      },
       "aside": {
         "title": "Ask about",
         "ask": "Ask",
@@ -287,8 +303,6 @@
           "prototype": "Prototype chain"
         },
         "generating": "Generating…",
-        "regenerating": "Regenerating…",
-        "retry": "Retry this turn",
         "send": "Send",
         "cancel": "Cancel",
         "dismissHint": "Dismiss",

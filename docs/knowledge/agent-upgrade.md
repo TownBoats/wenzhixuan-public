@@ -17,13 +17,13 @@
 | 术语 | 语义 |
 | --- | --- |
 | conversation | 一段有固定 ID 的会话，包含多轮 turn |
-| turn | 一个用户输入及对应运行、展示片段和问题组；重试保留在同一轮 |
+| turn | 一个用户输入及对应运行、展示片段和问题组；重试在同一轮内整轮替换 |
 | run | 一次实际运行，带独立 runId，取消或重试要区分旧运行 |
 | tool call/result | 模型提出的调用与程序给出的执行结果，不等于学生回答 |
 | question | 已就绪的提问记录，状态为 pending / answered / skipped |
 | option | 副模型生成的候选回答，不是标准答案；五档为 none/heard/basic/familiar/expert |
 | awaiting_user | 运行已结束、问题可作答；不表示工具 execute 仍在等待人类 |
-| parts | 展示/诊断片段，可能包含中断或重试内容；不能直接全部当模型历史 |
+| parts | 展示/诊断片段，可能包含中断内容；不能直接全部当模型历史 |
 | responseMessages | 运行层清洗后的 SDK 协议消息，随后由会话层筛选上下文 |
 | modeSnapshot | 本轮创建时的教学模式快照，避免改配置后重解释旧轮次 |
 
@@ -71,7 +71,7 @@ sequenceDiagram
 
 `normal` 模式注册零工具；`socratic` 注册 `update_learning_plan`、`ask_question`、`visualize`、`explain_card`。用户可见的模式切换控件已裁剪，代码中存在 normal 不代表当前 UI 有可操作入口。
 
-教学方式不是模式：会话与轮次各有可选字段 `teachingStyle`（只存 `direct`，缺失即追问）。会话字段决定之后新建的轮次，运行与重试取该轮字段；切换命令任何时候可用、不起运行。“继续”只在直接教学下可用，来源 `continue`，待答题暂缓，不算学生原话。≥1024px 且有计划或问题时为双栏：左讲解、右侧学习路径（`LearningPath`，兼作分界）与题卡（`QuestionDeck`，用 AnswerCard 的 `embedded` 形态就地作答），由 `LessonPanel` 组合；窄屏为“讲解 / 问题”两个标签，问题标签复用同一个题卡实例，计划在页头计划行；两种布局共用同一棵正文 DOM，整页只有一个滚动区。`cn()` 已登记项目自定义字号，新增字号须同步。见 [ADR-006](../decisions/ADR-006-teaching-style.md)。
+教学方式不是模式：会话与轮次各有可选字段 `teachingStyle`（只存 `direct`，缺失即追问）。会话字段决定之后新建的轮次，运行取该轮字段；重试时先把该轮字段改为当前设置（ADR-008）；切换命令任何时候可用、不起运行。“继续”只在直接教学下可用，来源 `continue`，待答题暂缓，不算学生原话。≥1024px 且有计划或问题时为双栏：左讲解、右侧学习路径（`LearningPath`，兼作分界）与题卡（`QuestionDeck`，用 AnswerCard 的 `embedded` 形态就地作答），由 `LessonPanel` 组合；窄屏为“讲解 / 问题”两个标签，问题标签复用同一个题卡实例，计划在页头计划行；两种布局共用同一棵正文 DOM，整页只有一个滚动区。`cn()` 已登记项目自定义字号，新增字号须同步。见 [ADR-006](../decisions/ADR-006-teaching-style.md)。
 
 主教学指令由模式决定，旧 `mainAgentPrompt` 不自动合入。候选答案提示词仍从配置读取；迁移通知保留关闭状态，但旧入口文案需要修正。
 
@@ -111,14 +111,14 @@ turn 状态为 streaming / awaiting_user / completed / failed / cancelled / inte
 
 会话层先校验当前 runId 和运行状态，忽略迟到片段。取消时允许对应的最终收尾写回，避免丢失结果；hook 根据 runner 的最终返回统一派发 RUN_FINISHED，避免事件和 Promise 两路重复结束。
 
-重试仅作用于最后一轮；换 runId，保留已显示的旧内容和问题。文本合并与 React key 需要同时包含 runId 和 partId，因为 partId 可在不同运行重复。2026-11-25 起，重试时旧运行的问题作废：状态转为 skipped 并附 `resolution:'superseded'`，只保留显示，不可作答、不进答案汇总，TXT 只留题干。此前已落盘的旧 pending 不迁移。取舍见 [ADR-005](../decisions/ADR-005-retry-supersedes-questions.md)。
+重试仅作用于最后一轮（不在生成中、有用户消息即可，完成或等待作答的也行）。2026-12-01 起整轮替换（[ADR-008](../decisions/ADR-008-retry-replaces-turn.md)）：一次 `RETRY_LAST_TURN` 清空本轮 `parts`、`questions`、`modelMessages` 与用量，删除本轮 `asides`、本轮之后交卷与未交卷的小测、`afterTurnId` 为本轮的复盘，换新 runId；hook 同时中止这些旁路调用。计划、引用目录与已讲概念都是投影，随之回到上一轮的状态。来源为 `input` 的消息可传 `text` 编辑后重发，只换文字，小测结论句保留；其他来源只能原样重试。`projectRetryImpact` 给出会删除的图、已答题、旁注、小测与复盘，页面据此在原地确认，全为 0 时直接重试。文本合并与 React key 仍包含 runId 和 partId，用来挡住迟到片段。此前落盘的 `superseded` 旧题照 [ADR-005](../decisions/ADR-005-retry-supersedes-questions.md) 显示，新代码不再产生。
 
 ## 8. 三种数据投影
 
 | 投影 | 纳入内容 | 排除内容 |
 | --- | --- | --- |
 | 模型上下文 | awaiting_user / completed 轮的 user 输入及清洗后配对 assistant/tool 消息；新一轮输入由 hook 补入 | failed/cancelled/interrupted/streaming 历史轮、reasoning、未配对调用、U+200B |
-| UI | 有序 parts、工具卡、问题状态、必要错误；重试旧内容可保留 | 不把渲染本身当作模型历史或工具执行 |
+| UI | 有序 parts、工具卡、问题状态、必要错误 | 不把渲染本身当作模型历史或工具执行 |
 | 存储 | 明确字段清洗后的会话、轮次、协议与问题数据 | 配置凭据、控制器、函数、reasoning 原文、U+200B 和临时工具参数预览 |
 
 上下文允许 awaiting_user，是因为模型生成已经完成、工具有结果，学生尚未作答。不能笼统写成“只有 status===completed 才能入上下文”。
@@ -175,7 +175,7 @@ turn 状态为 streaming / awaiting_user / completed / failed / cancelled / inte
 
 ### 直接讲解（2026-11-25）
 
-未作答问题的处理方式由可选字段 `resolution` 表示，状态仍是 skipped：`superseded`（重试作废）、`explain`（请求直接讲解）、`deferred`（因该请求而暂缓），缺省为普通跳过。`EXPLAIN_QUESTION` 在一次转换中处理目标题与同轮其余待答题并立即续轮，是“全部处理完才续轮”的例外；正常作答与跳过不变。三者的汇总文案、界面标签与 TXT 各自区分，见 [ADR-004](../decisions/ADR-004-direct-guidance.md)。
+未作答问题的处理方式由可选字段 `resolution` 表示，状态仍是 skipped：`superseded`（旧版本重试作废，ADR-008 起不再产生）、`explain`（请求直接讲解）、`deferred`（因该请求而暂缓），缺省为普通跳过。`EXPLAIN_QUESTION` 在一次转换中处理目标题与同轮其余待答题并立即续轮，是“全部处理完才续轮”的例外；正常作答与跳过不变。三者的汇总文案、界面标签与 TXT 各自区分，见 [ADR-004](../decisions/ADR-004-direct-guidance.md)。
 
 ### 概念浮窗与旁注（2026-11-29，三期 V1）
 

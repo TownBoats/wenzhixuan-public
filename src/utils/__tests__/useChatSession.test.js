@@ -247,7 +247,7 @@ test('双击只起一次运行：第二次 sendMessage 是空操作', async () =
   view.unmount();
 });
 
-test('重试换新 runId、沿用 turnId，旧内容保留到新运行产出', async () => {
+test('重试换新 runId、沿用 turnId，页面只留新运行的内容', async () => {
   const runner = createRunner([
     { events: [{ type: 'text-delta', partId: 'p1', delta: '第一版' }], reason: 'failed' },
     { events: [{ type: 'text-delta', partId: 'p2', delta: '第二版' }], reason: 'completed' },
@@ -270,9 +270,9 @@ test('重试换新 runId、沿用 turnId，旧内容保留到新运行产出', a
   assert.equal(runner.calls[1].turnId, runner.calls[0].turnId, '重试沿用同一个 turnId');
   assert.deepEqual(runner.calls[1].messages.map((message) => message.content), ['重试测试']);
 
-  // 旧内容保留，新片段另起一块（两段文本都能在渲染投影里看到）
+  // 整轮替换（ADR-008）：旧片段清空，只剩新运行的
   const blocks = view.current.renderedTurns[0].blocks.filter((block) => block.type === 'text');
-  assert.deepEqual(blocks.map((block) => block.text), ['第一版', '第二版']);
+  assert.deepEqual(blocks.map((block) => block.text), ['第二版']);
   assert.equal(view.current.turns.length, 1);
   view.unmount();
 });

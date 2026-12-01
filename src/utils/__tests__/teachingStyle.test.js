@@ -75,11 +75,11 @@ test('各入口新建的轮次都带会话方式；重复选择与未知值不�
   }
 });
 
-test('重试沿用该轮方式；取消不改变会话方式', () => {
+test('重试改用当前方式（ADR-008）；取消不改变会话方式', () => {
   let state = reduce(start(), style('direct'), send(1), { type: 'CANCEL_RUN', runId: 'r1' });
   assert.equal(state.teachingStyle, 'direct');
   state = reduce(state, style(null), { type: 'RETRY_LAST_TURN', runId: 'r9' });
-  assert.equal(state.turns[0].teachingStyle, 'direct');
+  assert.equal('teachingStyle' in state.turns[0], false);
   assert.equal(state.teachingStyle, undefined);
 });
 
@@ -205,7 +205,7 @@ function mount(props) {
   return box;
 }
 
-test('hook：运行取该轮方式，切换不发请求，重试沿用，新会话回到追问', async () => {
+test('hook：运行取该轮方式，切换不发请求，重试用当前方式，新会话回到追问', async () => {
   const calls = [];
   const reasons = ['completed', 'failed', 'completed', 'completed'];
   const runner = async (params) => {
@@ -235,7 +235,7 @@ test('hook：运行取该轮方式，切换不发请求，重试沿用，新会�
 
   await act(async () => { box.session.changeTeachingStyle(null); });
   await act(async () => { await box.session.retryLastTurn(); });
-  assert.equal(calls[2].mode, socratic.styles.direct, '重试沿用原方式');
+  assert.equal(calls[2].mode, socratic, '重试用当前方式（ADR-008）');
   await act(async () => { await box.session.sendMessage('追问'); });
   assert.equal(calls[3].mode, socratic);
 

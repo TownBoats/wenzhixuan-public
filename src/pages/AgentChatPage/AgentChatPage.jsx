@@ -23,6 +23,7 @@ import { useTurnAnchor } from './useTurnAnchor';
 import { useClientHeight } from './useClientHeight';
 import DebugDrawer from './DebugDrawer';
 import AsideChips from './AsideChips';
+import RetryableMessage from './RetryableMessage';
 import AsidePanel from './AsidePanel';
 import QuizEntry from './QuizEntry';
 import QuizPanel from './QuizPanel';
@@ -75,14 +76,6 @@ function readConfigSnapshot() {
     optionPrompt: ConfigManager.getOptionPrompt(),
   };
 }
-
-/**
- * 「重试这一轮」只在最后一轮没跑完时出现。
- *
- * 为什么不用 `session.canRetryLastTurn`：它只判「有最后一轮且不在运行中」，
- * 正常完成、正在等待作答的轮次也算真；重试那些轮次没有意义，还会把已完成内容再跑一遍。
- */
-const RETRYABLE_TURN_STATUSES = new Set(['failed', 'cancelled', 'interrupted']);
 
 /**
  * 空态推荐主题：点一下填进输入框并聚焦，不自动发送——
@@ -331,24 +324,9 @@ function AgentChatPage() {
   const contextCapacity = resolveContextWindow(config);
   const contextUsage = latestContextUsage(session.turns, config.model);
 
-  /**
-   * 重试入口与「重新生成中…」都靠**派生值**，不新增可写布尔量：
-   *   canRetryLastTurn：最后一轮是 failed / cancelled / interrupted，且当前不在运行中；
-   *   isRegenerating：正在运行，且最后一轮里已存在**上一次运行**的片段（片段上的 `runId` 不同）。
-   * 后者的意义是不用记「用户点过重试」——那个布尔量会在取消/迟到事件时与真实状态打架。
-   * 已知边界：若上一轮在被取消前一个片段都没产生（连工具卡都没有），这里会显示「正在生成…」。
-   */
-  const lastTurn = session.turns.at(-1) ?? null;
-  const canRetryLastTurn =
-    Boolean(lastTurn) && !session.isRunning && RETRYABLE_TURN_STATUSES.has(lastTurn.status);
-  const isRegenerating =
-    session.isRunning &&
-    Boolean(
-      Array.isArray(lastTurn?.parts) &&
-        lastTurn.parts.some(
-          (part) => typeof part?.runId === 'string' && part.runId !== lastTurn.runId,
-        ),
-    );
+  /** 重试与编辑只挂在最后一轮的用户消息上（ADR-008），条件由会话层派生。 */
+  const lastTurnId = session.turns.at(-1)?.id ?? null;
+  const retryTurn = useCallback((text) => sessionRef.current.retryLastTurn({ text }), []);
 
   // 引用跳转：查看原文时答题卡只隐藏不卸载，保留已输入的内容
   const scrollRef = useRef(null);
@@ -765,7 +743,7 @@ function AgentChatPage() {
           />
         ))}
       </span>
-      {isRegenerating ? t('AgentChat.page.regenerating') : t('AgentChat.page.generating')}
+      {t('AgentChat.page.generating')}
     </div>
   );
 
@@ -1020,7 +998,16 @@ function AgentChatPage() {
               className="space-y-3"
               style={anchor?.id === turn.id ? { minHeight: anchor.minHeight } : undefined}
             >
-              {turn.userText && (
+              {turn.userText && turn.id === lastTurnId ? (
+                <RetryableMessage
+                  key={turn.runId}
+                  text={turn.userSource === 'continue' ? t('AgentChat.style.continue') : turn.userText}
+                  canRetry={session.canRetryLastTurn}
+                  canEdit={session.canEditLastTurn}
+                  impact={session.retryImpact}
+                  onRetry={retryTurn}
+                />
+              ) : turn.userText && (
                 <div className="flex justify-end">
                   <p className="max-w-[85%] whitespace-pre-wrap rounded-lg rounded-br-xs bg-sage-50 px-4 py-2.5 text-body leading-relaxed text-ink-900 shadow-soft ring-1 ring-sage-300/25">
                     {turn.userSource === 'continue' ? t('AgentChat.style.continue') : turn.userText}
@@ -1086,18 +1073,6 @@ function AgentChatPage() {
                 </div>
               )}
 
-              {/* 入口只挂在最后一轮尾部，且只在没跑完（失败 / 取消 / 刷新中断）时出现 */}
-              {index === renderedTurns.length - 1 && canRetryLastTurn && (
-                <Button
-                  intent="secondary"
-                  size="sm"
-                  onClick={session.retryLastTurn}
-                  className="shrink-0 whitespace-nowrap"
-                >
-                  <Icon name="RefreshCw" size={14} className="text-current" />
-                  {t('AgentChat.page.retry')}
-                </Button>
-              )}
               {index === renderedTurns.length - 1 && generating}
             </div>
             );

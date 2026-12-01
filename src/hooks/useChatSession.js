@@ -24,6 +24,7 @@ import {
   projectQuizEvidence,
   turnUserContent,
   projectLearningPlan,
+  projectRetryImpact,
   createInitialState,
   deriveViewState,
   projectReferences,
@@ -184,7 +185,7 @@ export function useChatSession({
    */
   const startRun = useCallback(
     async ({ turnId, runId, messages }) => {
-      // 取该轮记录的方式：生成中切换不影响本轮，重试沿用原方式
+      // 取该轮记录的方式：生成中切换不影响本轮；重试时 reducer 已把它改成当前设置
       const style = stateRef.current.turns.find((turn) => turn.id === turnId)?.teachingStyle;
       let modeObject = null;
       try {
@@ -376,22 +377,33 @@ export function useChatSession({
   );
 
   /**
-   * 只重试最后一轮：换新 `runId` 重跑，旧内容保留到新运行产出。
-   * 重试的上下文由「该轮之前的已完成 turn + 该轮自己的用户消息」组成。
+   * 重试最后一轮（ADR-008）：整轮替换后重跑；传 `text` 为编辑后重发（只限学生自己打字的消息）。
+   * 依附这一轮的旁注、出题、复盘生成先中止，迟到结果因 ID 不再存在或控制器已换而丢弃。
+   * 上下文 =「该轮之前的各轮 + 该轮（可能已编辑的）用户消息」。
    */
-  const retryLastTurn = useCallback(() => {
-    const current = stateRef.current;
-    const turn = current.turns.at(-1);
-    if (!turn || turn.status === 'streaming' || !turn.userMessage?.text) return null;
+  const retryLastTurn = useCallback(
+    ({ text } = {}) => {
+      const current = stateRef.current;
+      const turn = current.turns.at(-1);
+      if (!turn || turn.status === 'streaming') return null;
 
-    const runId = createId();
-    const messages = buildModelContext(current.turns.slice(0, -1));
-    messages.push({ role: 'user', content: turnUserContent(turn) });
+      const runId = createId();
+      const nextState = apply({ type: 'RETRY_LAST_TURN', runId, turnId: turn.id, mode: current.mode, text });
+      if (!nextState) return null;
 
-    const nextState = apply({ type: 'RETRY_LAST_TURN', runId, turnId: turn.id, mode: current.mode });
-    if (!nextState) return null;
-    return startRun({ turnId: turn.id, runId, messages });
-  }, [apply, startRun]);
+      for (const aside of turn.asides ?? []) {
+        asideControllersRef.current.get(aside.id)?.controller.abort();
+        asideControllersRef.current.delete(aside.id);
+      }
+      abortQuiz();
+      abortReview();
+
+      const messages = buildModelContext(nextState.turns.slice(0, -1));
+      messages.push({ role: 'user', content: turnUserContent(nextState.turns.at(-1)) });
+      return startRun({ turnId: turn.id, runId, messages });
+    },
+    [abortQuiz, abortReview, apply, startRun],
+  );
 
   /** 切换模式。运行中或还有待答问题时由 reducer 拒绝。 */
   const setMode = useCallback(
@@ -664,6 +676,7 @@ export function useChatSession({
   const taughtConcepts = useMemo(() => projectTaughtConcepts(state.turns), [state.turns]);
   const quizzes = useMemo(() => state.quizzes ?? [], [state.quizzes]);
   const learningPlan = useMemo(() => projectLearningPlan(state.turns, quizzes), [state.turns, quizzes]);
+  const retryImpact = useMemo(() => projectRetryImpact(state), [state]);
 
   return {
     // ── 数据（只读投影，页面不持有任何可写状态）──
@@ -688,6 +701,8 @@ export function useChatSession({
     canCancel: view.canCancel,
     canChangeMode: view.canChangeMode,
     canRetryLastTurn: view.canRetryLastTurn,
+    canEditLastTurn: view.canEditLastTurn,
+    retryImpact,
     error: view.error,
     // ── 命令（全部幂等：条件不满足时是空操作）──
     sendMessage,

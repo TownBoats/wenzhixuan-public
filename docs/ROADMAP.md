@@ -72,6 +72,10 @@
 
 E5 规则已确认（2026-11-29）；任务细节见 [TASKS](tasks/teaching-phase3/TASKS.md)。真实端点凭据只经环境变量；V1 浮窗探针：`node scripts/probe-aside.mjs`；V2 出题探针：`node scripts/probe-quiz.mjs`；V3 复盘探针：`node scripts/probe-review.mjs`。
 
+## 4.1 重试最后一轮（已完成）
+
+[契约](tasks/retry-last-turn-2026-12-01.md)、[ADR-008](decisions/ADR-008-retry-replaces-turn.md)。状态：已完成，用户 12-01 验收通过（单元测试 375/375，浏览器宽窄屏各 20/20）。
+
 ## 5. 搁置与待办
 
 | 事项 | 来源 | 状态 |

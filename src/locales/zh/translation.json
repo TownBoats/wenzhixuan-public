@@ -23,6 +23,22 @@
       "loadDefault": "加载默认配置"
     },
     "AgentChat": {
+      "retry": {
+        "retry": "重试",
+        "edit": "编辑",
+        "editLabel": "编辑这条消息",
+        "send": "发送",
+        "cancel": "取消",
+        "confirm": "确认重试",
+        "confirmTitle": "重试会删除内容",
+        "confirmBody": "这一轮的回答会被新回答替换，以下内容也会删除且无法恢复：{{items}}。",
+        "separator": "、",
+        "figures": "{{count}} 张图",
+        "answered": "{{count}} 道已作答的题",
+        "asides": "{{count}} 条浮窗问答",
+        "quizzes": "{{count}} 次小测",
+        "review": "复盘"
+      },
       "aside": {
         "title": "问一问",
         "ask": "问一问",
@@ -287,8 +303,6 @@
           "prototype": "原型链"
         },
         "generating": "正在生成…",
-        "regenerating": "重新生成中…",
-        "retry": "重试这一轮",
         "send": "发送",
         "cancel": "取消",
         "dismissHint": "关闭提示",

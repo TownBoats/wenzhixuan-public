@@ -432,7 +432,7 @@ test('双击防护：第二次 SUBMIT_ANSWER 不改状态，空答案与非待�
   assert.equal(submit(running), running, '不是待答状态时不处理');
 });
 
-test('RETRY_LAST_TURN：换 runId 保留内容，运行中是空操作', () => {
+test('RETRY_LAST_TURN：换 runId 整轮替换（ADR-008），运行中是空操作', () => {
   const failed = reduceSession(runningState(), {
     type: 'RUN_FINISHED',
     runId: 'r1',
@@ -446,19 +446,18 @@ test('RETRY_LAST_TURN：换 runId 保留内容，运行中是空操作', () => {
   assert.equal(retried.turns[0].runId, 'r2');
   assert.equal(retried.turns[0].status, TURN_STATUS.STREAMING);
   assert.equal(retried.turns[0].error, null);
-  assert.equal(retried.turns[0].parts.length, textsBefore, '旧内容必须保留');
+  assert.equal(retried.turns[0].parts.length, 0, `旧内容（${textsBefore} 个片段）整轮清空`);
 
-  // 新运行的片段另起一块，不拼到旧文本后面
   const after = reduceSession(retried, { type: 'TEXT_DELTA', runId: 'r2', partId: 'p1', delta: '重来' });
-  assert.equal(after.turns[0].parts.length, textsBefore + 1);
+  assert.equal(after.turns[0].parts.length, 1);
 
   const running = runningState();
   assert.equal(reduceSession(running, { type: 'RETRY_LAST_TURN', runId: 'r9' }), running);
 });
 
-test('projectTurns：重试后相同 partId 的两个 run 必须分成两块', () => {
-  // AI SDK 的 text 片段 id 是每次流内自增的（实测两次独立运行都是 `0`），
-  // 所以「旧正文被拼到新正文后面」只有在合并键带上 runId 时才能避免。
+test('projectTurns：重试后相同 partId 不会拼到旧正文后面', () => {
+  // AI SDK 的 text 片段 id 是每次流内自增的（实测两次独立运行都是 `0`）。
+  // ADR-008 起重试清空旧片段；合并键仍带 runId，防止迟到片段混入。
   const spoken = reduceSession(runningState(), {
     type: 'TEXT_DELTA',
     runId: 'r1',
@@ -480,9 +479,8 @@ test('projectTurns：重试后相同 partId 的两个 run 必须分成两块', (
   });
 
   const blocks = projectTurns(after.turns)[0].blocks.filter((block) => block.type === 'text');
-  assert.equal(blocks.length, 2, '旧运行与新运行各自一块');
-  assert.deepEqual(blocks.map((block) => block.text), ['旧正文', '重试后的回答']);
-  assert.deepEqual(blocks.map((block) => block.runId), ['r1', 'r2']);
+  assert.deepEqual(blocks.map((block) => block.text), ['重试后的回答']);
+  assert.deepEqual(blocks.map((block) => block.runId), ['r2']);
 });
 
 test('errorKind：失败轮记录类别，取消一律为空，重试时清掉', () => {
@@ -731,7 +729,7 @@ test('不属于当前 runId 的增量事件不改变状态', () => {
   assert.equal(next, state);
 });
 
-test('RETRY_LAST_TURN：旧问题作废，只显示、不可作答、不进答案汇总', () => {
+test('RETRY_LAST_TURN：旧问题删除，不可作答、不进答案汇总（ADR-008）', () => {
   const ask = (state, runId, toolCallId, questionId, text) =>
     reduceSession(state, {
       type: 'TOOL_COMPLETED',
@@ -751,7 +749,7 @@ test('RETRY_LAST_TURN：旧问题作废，只显示、不可作答、不进答�
   const waiting = retry('new-call');
   assert.deepEqual(deriveViewState(waiting).pendingQuestions.map((item) => item.id), ['new-q']);
   const shown = projectTurns(waiting.turns)[0].questions;
-  assert.equal(shown.find((item) => item.id === 'old-q').resolution, 'superseded');
+  assert.deepEqual(shown.map((item) => item.id), ['new-q']);
   const answer = { type: 'SUBMIT_ANSWER', answer: '答', turnId: 't2', runId: 'r3' };
   assert.equal(reduceSession(waiting, { ...answer, questionId: 'old-q' }), waiting);
 

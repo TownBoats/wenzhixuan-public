@@ -36,7 +36,7 @@ export const QUESTION_STATE = Object.freeze({
 /**
  * 未作答问题的处理方式（附加在 skipped 上，缺省即普通跳过）。
  * 用附加字段而不是新状态：旧版本会把未知状态还原成 pending。
- *   - superseded：重试后作废，只保留显示，不进入答案汇总
+ *   - superseded：旧版本重试后作废的题，只保留显示，不进入答案汇总（ADR-008 起重试整轮替换，不再产生）
  *   - explain：学生请求直接讲解这一点
  *   - deferred：同轮其他题因学生的请求而暂缓
  */
@@ -45,14 +45,6 @@ export const RESOLUTION_EXPLAIN = 'explain';
 export const RESOLUTION_DEFERRED = 'deferred';
 
 const isSuperseded = (question) => question?.resolution === RESOLUTION_SUPERSEDED;
-
-function supersedeQuestion(question) {
-  return {
-    ...question,
-    state: question.state === QUESTION_STATE.PENDING ? QUESTION_STATE.SKIPPED : question.state,
-    resolution: RESOLUTION_SUPERSEDED,
-  };
-}
 
 /** 「继续」的固定文案，不算学生原话。 */
 export const CONTINUE_TEXT = '请继续讲下一步。';
@@ -770,6 +762,81 @@ function handleToolFailed(state, action) {
  * `modelMessages` **只能取运行层返回值**（模型适配层已清 U+200B、已丢空块、已配对）；
  * 这里不拼任何协议消息。
  */
+// ────────────────────────────── 重试 ──────────────────────────────
+
+/** 只有学生自己打字发出的消息可以编辑后重发；按钮与程序生成的消息只能原样重试。 */
+export function canEditTurnMessage(turn) {
+  return turn?.userMessage?.source === 'input' && Boolean(stripGate(turn.userMessage.text ?? '').trim());
+}
+
+/** 小测或复盘是否依附于这一轮：交卷 / 生成时它是最新一轮，或还没交卷。 */
+const quizAfterTurn = (quiz, turnId) => !isSubmitted(quiz) || quiz.afterTurnId === turnId;
+const reviewAfterTurn = (review, turnId) => Boolean(review) && review.afterTurnId === turnId;
+
+/**
+ * 重试最后一轮会删除的内容（确认提示用）。不能重试时为 null。
+ * @returns {{ figures: number, answered: number, asides: number, quizzes: number, review: boolean } | null}
+ */
+export function projectRetryImpact(state) {
+  const turn = currentTurn(state);
+  if (!turn || turn.status === TURN_STATUS.STREAMING || !turnUserContent(turn)) return null;
+  const figures = new Set();
+  for (const part of turn.parts ?? []) {
+    const figure = part?.type === 'tool' ? figureFromToolOutput(part.toolName, part.output) : null;
+    if (figure) figures.add(figure.refId);
+  }
+  return {
+    figures: figures.size,
+    answered: (turn.questions ?? []).filter((question) => question.state === QUESTION_STATE.ANSWERED).length,
+    asides: (turn.asides ?? []).length,
+    quizzes: quizzesOf(state).filter((quiz) => quizAfterTurn(quiz, turn.id)).length,
+    review: reviewAfterTurn(state.review, turn.id),
+  };
+}
+
+/**
+ * 重试最后一轮（ADR-008）：整轮替换。一次转换内清空本轮产出，删除依附本轮的旁注、
+ * 之后交卷或未交卷的小测、以本轮为截止的复盘；教学方式与模式取当前设置。
+ * 传 `text` 表示编辑后重发，只对学生自己打字的消息生效，空文本是空操作。
+ */
+function retryLastTurn(state, action) {
+  const turn = currentTurn(state);
+  if (!turn || turn.status === TURN_STATUS.STREAMING || !action.runId) return state;
+
+  let userMessage = turn.userMessage;
+  if (action.text !== undefined) {
+    const text = stripGate(String(action.text ?? '')).trim();
+    if (!text || !canEditTurnMessage(turn)) return state;
+    userMessage = { ...turn.userMessage, text };
+  }
+  if (!turnUserContent({ userMessage })) return state;
+
+  const rest = { ...turn };
+  delete rest.asides;
+  delete rest.teachingStyle;
+  const next = replaceLastTurn(state, {
+    ...rest,
+    ...teachingStyleField(state.teachingStyle),
+    runId: action.runId,
+    modeSnapshot: action.mode ?? turn.modeSnapshot ?? state.mode,
+    status: TURN_STATUS.STREAMING,
+    userMessage,
+    modelMessages: [],
+    parts: [],
+    questions: [],
+    contextUsage: null,
+    usageModel: null,
+    error: null,
+    errorKind: null,
+  });
+
+  const kept = withQuizzes(next, quizzesOf(state).filter((quiz) => !quizAfterTurn(quiz, turn.id)));
+  if (!reviewAfterTurn(state.review, turn.id)) return kept;
+  const withoutReview = { ...kept };
+  delete withoutReview.review;
+  return withoutReview;
+}
+
 function handleRunFinished(state, action) {
   if (!isFinishingRun(state, action)) return state;
 
@@ -1190,26 +1257,8 @@ function reduceAction(state, action) {
       return replaceLastTurn(state, { ...turn, status: TURN_STATUS.CANCELLED });
     }
 
-    /**
-     * 只允许重试最后一轮：换新 `runId` 重跑，
-     * **保留原内容**（`parts` / `modelMessages` / `questions` 都不清空），
-     * 新运行的片段因 `runId` 不同而另起一块。旧运行的问题作废，只保留显示。
-     */
-    case 'RETRY_LAST_TURN': {
-      const turn = currentTurn(state);
-      if (!turn || turn.status === TURN_STATUS.STREAMING) return state;
-      if (!action.runId) return state;
-      return replaceLastTurn(state, {
-        ...turn,
-        runId: action.runId,
-        status: TURN_STATUS.STREAMING,
-        questions: turn.questions.map(supersedeQuestion),
-        contextUsage: null,
-        usageModel: null,
-        error: null,
-        errorKind: null,
-      });
-    }
+    case 'RETRY_LAST_TURN':
+      return retryLastTurn(state, action);
 
     /**
      * 切换模式。运行中或还有待答问题时不变更——问题是用某一轮的模式与提示词生成的，
@@ -1767,7 +1816,8 @@ export function deriveViewState(state) {
     styleChangePending:
       (isRunning || pendingQuestions.length > 0) && (turn?.teachingStyle ?? null) !== (state?.teachingStyle ?? null),
     canChangeMode: !isRunning && pendingQuestions.length === 0,
-    canRetryLastTurn: Boolean(turn) && !isRunning,
+    canRetryLastTurn: Boolean(turn) && !isRunning && Boolean(turnUserContent(turn)),
+    canEditLastTurn: !isRunning && canEditTurnMessage(turn),
     error: turn?.error ?? null,
   };
 }

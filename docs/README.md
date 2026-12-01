@@ -27,6 +27,7 @@
 | [教学引擎二期契约](tasks/teaching-phase2/README.md)、[任务与判据](tasks/teaching-phase2/TASKS.md)、[ADR-006](decisions/ADR-006-teaching-style.md) | D1–D9 已定，U1、U2 已验收，U3、U4 已验收，U1–U5、D9 已验收，U6 已通过（[评估](tasks/teaching-phase2/evaluation-2026-11-27.md)），评估脚本改为模型学生（[记录](tasks/teaching-phase2/student-model-2026-11-29.md)） |
 | [ADR-003](decisions/ADR-003-teaching-state.md)、[ADR-004](decisions/ADR-004-direct-guidance.md) | 教学状态与引用、直接引导；一期部分已实施并验收 |
 | [ADR-005](decisions/ADR-005-retry-supersedes-questions.md)、[清理盘点](tasks/cleanup-2026-11-25.md) | 重试作废旧题；旧源码与注释清理 |
+| [重试最后一轮契约](tasks/retry-last-turn-2026-12-01.md)、[ADR-008](decisions/ADR-008-retry-replaces-turn.md) | 完成的最后一轮也可重试或改字重发，整轮替换并回退计划、小测、复盘；已完成，用户验收通过 |
 | [改动点整理](tasks/improvement-points-2026-11-24.md) | 2026-11-24 待排期的界面与教学引擎需求 |
 
 源码注释已去除阶段编号；历史资料中的 `决策记录.md`、`01-核心协议.md` 及各阶段文档，均指 [归档 agent-mvp](archive/agent-upgrade-2026-11-01/agent-mvp/README.md) 中的版本，仅用于追溯理由。
