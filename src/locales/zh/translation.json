@@ -1,59 +1,9 @@
 {
-    "QuickPrompts": {
-      "title": "示例提问",
-      "prompt_math": "老师在讲导数时提到“当 Δx 趋近于 0 的极限”，但我不太明白为什么 Δx 不能直接等于 0？",
-      "prompt_language": "汉语里的“了”到底是什么意思？为什么有时候要用，有时候不用？",
-      "prompt_biology": "为什么 DNA 能够存储和传递遗传信息？",
-      "prompt_physics": "加速度和速度有什么区别？为什么加速度说的是“速度的变化量”？",
-      "prompt_economics": "经济学中的供需均衡是什么？",
-      "prompt_computer": "TCP 建立连接使用三次握手，如果第二次握手的包丢了，客户端会一直等下去吗？",
-      "prompt_programing": "编程里的“变量”和“循环”到底是什么意思？为什么它们这么重要？"
-    },
     "SettingsPanel": {
-      "title": "设置",
       "developerMode": "开发者模式",
       "answerCardWaitingTime": "回答卡片等待时间",
       "enableWaitingTime": "启用等待时间",
-      "waitingTime": "等待时间",
-      "seconds": "秒",
-      "currentSettingOff": "当前设置：不等待直接显示答案",
-      "currentSettingOn": "当前设置：等待后显示答案",
-      "tabs": {
-        "general": "通用",
-        "model": "模型",
-        "prompt": "智能体设置",
-        "about": "关于"
-      },
-      "header": {
-        "close": "关闭"
-      },
-      "language": {
-        "label": "界面语言",
-        "zh": "中文",
-        "en": "English",
-        "saveHint": "选择语言后，需要点击底部的“确认”按钮保存",
-        "changeSuccess": "语言已切换为中文！"
-      },
-      "chatHistory": {
-        "title": "对话历史管理",
-        "export": "导出对话历史",
-        "importLabel": "导入对话历史",
-        "importButton": "选择文件",
-        "importTips": "支持导入之前导出的 JSON 格式对话历史文件",
-        "clearAll": "清空所有对话历史",
-        "clearAllTips": "清空前会自动导出一份备份"
-      },
-      "footer": {
-        "cancel": "取消",
-        "confirm": "确认",
-        "saved": "已保存",
-        "saveSuccess": "设置已保存！"
-      },
-      "about": {
-        "title": "关于 问知轩",
-        "email": "邮箱：",
-        "github": "GitHub："
-      }
+      "seconds": "秒"
     },
     "ModelConfigPanel": {
       "mainModel": "主模型配置",
@@ -62,8 +12,6 @@
       "optionModelTip": "建议使用像 gemini-2.0-flash 这样的快速模型，以提升回答速度体验。",
       "useCustomFullURL": "使用自定义完整 URL",
       "fullURLLabel": "完整请求地址",
-      "presetLabel": "预设配置",
-      "selectPreset": "选择预设配置",
       "baseURLLabel": "基础地址",
       "endpointLabel": "接口路径",
       "apiKeyLabel": "API Key",
@@ -71,23 +19,8 @@
       "testConnection": "测试连接",
       "testing": "测试中...",
       "testSuccess": "连接成功！",
-      "testFailed": "连接失败：",
       "invalidConfig": "请先填写接口路径和模型名称。",
       "loadDefault": "加载默认配置"
-    },
-    "AgentConfigPanel": {
-      "mainAgent": "主模型智能体设置",
-      "learningMode": "苏格拉底式追问",
-      "learningModeDesc": "启发思考，引导超越。通过问答互动，激发独立思考。与众不同地思考。",
-      "learningModeEnglish": "Socratic Questioning（英文）",
-      "learningModeEnglishDesc": "Inspire thinking, lead beyond. Through Q&A interaction, stimulate independent thinking. Think differently.",
-      "testMode": "随意闲聊",
-      "testModeDesc": "自由沟通，自然交流。",
-      "optionAiMode": "精准回应（预测答案）",
-      "optionAiModeDesc": "量身定制选项，从你的视角进行思考来回答。",
-      "optionAgent": "回答模型智能体设置",
-      "selectMode": "选择智能体模式",
-      "optionDefault": "请选择模式"
     },
     "AgentChat": {
       "aside": {
@@ -163,7 +96,6 @@
         "title": "复盘",
         "subtitle": "按概念整理，不进对话",
         "createdAt": "生成于 {{time}}",
-        "close": "关闭复盘",
         "stop": "停止",
         "timeout": "生成超时了，可以重试。",
         "invalid": "这次的复盘不合格，可以重试。",
@@ -172,7 +104,6 @@
         "empty": "还没有复盘。",
         "staleNote": "这份复盘之后又学了新内容，可以重新生成。",
         "summary": "总结",
-        "figures": "相关的图：{{list}}",
         "misconceptions": "绊过的地方",
         "openPoints": "仍待检验",
         "note": "复盘不进对话，也不改学习计划；误解只用转述",
@@ -234,7 +165,6 @@
         "backToQuestions": "回到问题（{{count}} 题）",
         "node": "{{name}}，{{status}}",
         "nodeAsk": "{{name}}，{{status}}，问一问",
-        "nodeJump": "{{name}}，{{status}}，跳到讲解",
         "questionTab": "第 {{number}} 题，{{status}}"
       },
       "plan": {
@@ -371,8 +301,7 @@
         "errorTimeout": "请求超时：模型没有在规定时间内返回。",
         "errorNetwork": "网络连接失败，请检查网络或端点地址后重发。",
         "errorFailed": "请求没有成功，具体原因见下方。",
-        "toolUnsupported": "如果重发仍然失败，可能是当前端点不支持工具调用（端点：{{endpoint}}，模型：{{model}}）。请更换支持工具的端点或模型（推荐 deepseek-flash）。",
-        "optionsUnavailableHint": "候选答案暂时不可用，可以直接输入你自己的回答。"
+        "toolUnsupported": "如果重发仍然失败，可能是当前端点不支持工具调用（端点：{{endpoint}}，模型：{{model}}）。请更换支持工具的端点或模型（推荐 deepseek-flash）。"
       },
       "config": {
         "title": "配置",
@@ -463,8 +392,6 @@
       "toolCard": {
         "toolLabels": {
           "ask_question": "提问",
-          "visualize": "可视化",
-          "explain_card": "讲解卡片",
           "fallback": "工具"
         },
         "states": {
@@ -500,7 +427,6 @@
       },
       "questionGroup": {
         "title": "本轮 {{count}} 个问题",
-        "hint": "点开任一题作答，答完这轮才会继续",
         "preparing": "准备中",
         "pending": "待作答",
         "answered": "已回答",
@@ -509,24 +435,9 @@
         "explain": "直接讲给我",
         "explained": "已请求讲解",
         "deferred": "已暂缓",
-        "optionsReady": "{{count}} 档候选",
-        "manual": "手动作答",
         "open": "作答",
-        "openAria": "打开这道题作答",
-        "yourAnswer": "你的回答：{{answer}}",
         "skip": "跳过此题"
       }
-    },
-    "PromptConfigPanel": {
-      "mainAgent": "主模型智能体设置",
-      "optionAgent": "回答模型智能体设置",
-      "selectMode": "选择智能体模式",
-      "optionDefault": "请选择模式",
-      "advancedTitle": "高级设置",
-      "advancedTips": "选择预设模式后，系统会自动应用最适合该模式的提示词设置。若需更高级定制，请联系管理员。"
-    },
-    "UserInput": {
-      "placeholder": "你想知道什么，尽管问吧。"
     },
     "AnswerCard": {
       "submit": "提交",
@@ -535,7 +446,6 @@
       "basic": "入门",
       "familiar": "熟悉",
       "expert": "精通",
-      "custom": "自定",
       "aiError": "AI 预测回答失败",
       "aiErrorTips": "您可以提供自定义回答",
       "placeholder": "在这里输入您的思考... (按 Enter 发送，Shift + Enter 换行)",
@@ -551,87 +461,6 @@
       "waitSettingsTitle": "答题前的思考时间",
       "waitSettingsDescription": "默认等待 5 秒后可查看和选择候选答案。可设置 0–30 秒，关闭或设为 0 秒即可直接作答。自动保存，下次打开问题时生效。",
       "questionDetails": "问题详情"
-    },
-    "WelcomeScreen": {
-      "welcome": "欢迎来到 ",
-      "title": "问知轩",
-      "description": "你好，今天想学点什么？请直接给出你想理解的领域或知识点。",
-      "quickStart": "快速开始"
-    },
-    "HeaderButtons": {
-      "mainModel": "主模型 - 点击打开设置",
-      "optionModel": "问题模型 - 点击打开设置",
-      "settings": "设置",
-      "newChat": "新对话",
-      "debug": "调试",
-      "developerMode": "开发者模式",
-      "history": "历史",
-      "language": "切换语言"
-    },
-    "ChatLayout": {
-      "pendingQuestions": "待回答问题",
-      "totalQuestions": "共有 ",
-      "questions": " 个问题",
-      "answered": " 已回答"
-    },
-    "ChatWindow": {
-      "thinking": "正在思考",
-      "scrollToBottom": "回到最新"
-    },
-    "ThinkingBlock": {
-      "thinking": "正在思考",
-      "done": "已深度思考",
-      "charCount": "{{count}} 字"
-    },
-    "MessageBubble": {
-      "copy": "复制",
-      "copied": "已复制",
-      "copyError": "复制失败",
-      "copySuccess": "复制成功",
-      "retry": "重试",
-      "retryError": "重试失败",
-      "retrySuccess": "重试成功",
-      "thinking": "思考中..."
-    },
-    "HistorySidebar": {
-      "title": "对话历史",
-      "export": "导出对话历史",
-      "import": "导入对话历史",
-      "clear": "清空对话历史"
-    },
-    "ChatPage": {
-      "title": "问知轩-苏格拉底式启发式问答学习",
-      "developerMode": "开发者模式",
-      "developerModeDesc": "开发者模式允许你查看当前的模型配置和提示词。",
-      "initPrompt": "你好，今天想学点什么？请直接给出你想理解的领域或知识点。",
-      "uiInitPrompt": "你好，今天想学点什么？请直接给出你想理解的领域或知识点。",
-      "question": "提问",
-      "answer": "回答",
-      "summary": "总结",
-      "newChat": "新对话",
-      "developerModeOn": "开发者模式已开启",
-      "developerModeOff": "开发者模式已关闭"
-    },
-    "QuestionCard": {
-      "exploreQuestion": "探索问题",
-      "answered": "（已回答）",
-      "confirmed": "确认",
-      "AIPreparing": "AI 准备中...",
-      "AIProcessing": "AI 回答中...",
-      "AICompleted": "AI 回答完毕！",
-      "AIError": "AI 回答失败",
-      "AIErrorTips": "你可以在右侧手动给出自定义答案",
-      "canAnswer": "可以点击回答",
-      "deleteQuestion": "删除问题"
-    },
-    "AnswerMessageCard": {
-      "none": "茫然",
-      "heard": "耳闻",
-      "basic": "入门",
-      "familiar": "熟悉",
-      "expert": "精通",
-      "custom": "自定",
-      "questionAnswer": "问题回答"
     },
     "SystemPrompts": {
       "optionAiMode": "# 知识水平评估模式\n@角色\n你将会接收一个问题，并扮演不同理解程度的学生，给出 5 档对应的回答，结合前面的讲解给出合适的回应。\n\n@五档（level 只能取这五个值）\n- none：完全茫然，不明白题目在问什么\n- heard：似乎听过，但不懂讲解的内容\n- basic：入门，对问题有基础理解\n- familiar：比较熟悉\n- expert：精通，能给出专家级回答\n\n@原则\n- 每条回答简短、精准，最好 20 个字以内\n- 档位之间区分明显\n- 表达符合对应档位的角色特点，但避免使用“熟悉”“掌握”等自评词\n- 用第一人称，像学生在作答\n- 使用与提问相同的语言",

@@ -2,25 +2,6 @@
  * 把会话层 question 投影转换为答题卡组件所需的 props（纯函数）。
  */
 
-/** 新 question → QuestionCard 的 `question` prop。 */
-export function toQuestionCardModel(question) {
-  if (!question || typeof question !== 'object') return null;
-  const isPending = question.state === 'pending';
-  return {
-    id: question.id,
-    question: question.text ?? '',
-    // status 只驱动状态标签；`responding` 只应表示「还在生成」，而问题卡的
-    // 候选答案在该问题进入待答时就已经定型——若这里给 `responding`，会让
-    // 已结束的这一轮永远转「AI 回答中...」。
-    // 候选答案不可用时给专用状态 `unavailable`：标签显示「可以点击回答」，
-    // 既不是「AI 回答完毕！」（假陈述）也不打警告色。
-    status: question.optionsStatus === 'unavailable' ? 'unavailable' : 'completed',
-    isAnswered: !isPending,
-    isProcessing: false,
-    hasFetchedAnswer: question.optionsStatus === 'ready',
-  };
-}
-
 /**
  * 新 question → AnswerCard 的 `question` prop。
  * 旧 AnswerCard 吃的 `answer` 是 ContentParser 的形状——按档位为键、

@@ -458,7 +458,7 @@ function GrowthChainSection() {
         </div>
       </div>
       <p className="text-small text-ink-500 font-sans">
-        P3 阶段会把 AnswerCard 的横向五卡片替换为这条生长链。
+        答题卡的五个档位使用这条生长链的图标。
       </p>
     </Section>
   );
@@ -528,7 +528,7 @@ function DesignPreview() {
             <BrandLogo size={32} expression="happy" />
             <div>
               <p className="text-h2 font-sans font-semibold text-ink-900 leading-tight">问知轩 · 设计预览</p>
-              <p className="text-caption font-mono text-ink-500">Susan Kare 风重设计 v1 · P0/P1/P2 集成展示</p>
+              <p className="text-caption font-mono text-ink-500">设计 token 与组件展示</p>
             </div>
           </div>
           <a
@@ -554,10 +554,8 @@ function DesignPreview() {
       <main className="mx-auto max-w-5xl space-y-16 px-8 py-12">
         <div className="rounded-md border border-paper-200 bg-paper-100 p-6">
           <p className="text-body font-sans text-ink-700">
-            这一页把 P0（设计 token）、P1（原子组件）、P2（自绘图标）
-            的所有产出集中渲染。<strong className="text-ink-900">主应用 ChatPage 不受影响</strong>，
-            访问根路径 <code className="font-mono text-small">/</code> 还能看到原版。
-            等 P3 业务迁移合入后，这里展示的样式才会出现在真实对话界面上。
+            这一页集中展示设计 token、原子组件和自绘图标，供调整样式时对照。
+            访问根路径 <code className="font-mono text-small">/</code> 是真实的对话界面。
           </p>
         </div>
 
@@ -574,7 +572,7 @@ function DesignPreview() {
 
         <footer className="border-t border-paper-200 pt-8 text-center">
           <p className="text-small font-sans text-ink-500">
-            如果这一页看起来「对了」，下一步就是 P3：把 ChatPage 里的业务组件逐个迁过来。
+            这里的样式与对话界面共用同一套 token 和组件。
           </p>
         </footer>
       </main>

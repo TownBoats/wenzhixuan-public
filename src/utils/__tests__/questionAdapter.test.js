@@ -4,47 +4,7 @@ import assert from 'node:assert/strict';
 import {
   levelSelectToSubmission,
   toAnswerCardModel,
-  toQuestionCardModel,
 } from '../../pages/AgentChatPage/questionAdapter.js';
-
-describe('toQuestionCardModel', () => {
-  it('待答 + 候选就绪：可点击、显示已完成、已取到候选答案', () => {
-    const model = toQuestionCardModel({
-      id: 'q_1',
-      text: '什么是闭包？',
-      optionsStatus: 'ready',
-      state: 'pending',
-    });
-    assert.equal(model.id, 'q_1');
-    assert.equal(model.question, '什么是闭包？');
-    assert.equal(model.status, 'completed');
-    assert.equal(model.isAnswered, false);
-    assert.equal(model.isProcessing, false);
-    assert.equal(model.hasFetchedAnswer, true);
-  });
-
-  // 回归：候选不可用时原来给 'responding'，运行结束后标签会永远转「AI 回答中...」；
-  // 改用专用状态 'unavailable' → 标签「可以点击回答」，不再谎称「AI 回答完毕！」
-  it('待答 + 候选不可用：专用状态、可点击作答、不显示为错误', () => {
-    const model = toQuestionCardModel({ id: 'q_2', text: 't', optionsStatus: 'unavailable', state: 'pending' });
-    assert.equal(model.status, 'unavailable');
-    assert.equal(model.isAnswered, false);
-    assert.equal(model.hasFetchedAnswer, false);
-  });
-
-  it('已答 / 已跳过都算已处理', () => {
-    for (const state of ['answered', 'skipped']) {
-      const model = toQuestionCardModel({ id: 'q_3', text: 't', optionsStatus: 'ready', state });
-      assert.equal(model.isAnswered, true);
-      assert.equal(model.status, 'completed');
-    }
-  });
-
-  it('非法输入返回 null', () => {
-    assert.equal(toQuestionCardModel(null), null);
-    assert.equal(toQuestionCardModel('x'), null);
-  });
-});
 
 describe('toAnswerCardModel', () => {
   it('options 数组转为 ContentParser 形状（按档位为键、每档是带 content 的数组）', () => {

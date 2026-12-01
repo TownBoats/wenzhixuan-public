@@ -1,59 +1,9 @@
 {
-    "QuickPrompts": {
-      "title": "Quick Examples",
-      "prompt_math": "When the teacher was explaining derivatives, they mentioned 'the limit as Δx approaches 0,' but I don't quite understand why Δx can't simply be equal to 0?",
-      "prompt_language": "What exactly does the Chinese particle '了' mean? Why is it sometimes used and sometimes not?",
-      "prompt_biology": "Why can DNA store and transmit genetic information?",
-      "prompt_physics": "What is the difference between acceleration and velocity? Why is acceleration described as 'the change in velocity'?",
-      "prompt_economics": "What is supply and demand equilibrium in economics?",
-      "prompt_computer": "TCP uses a three-way handshake to establish a connection, but if the packet for the second handshake is lost, will the client keep waiting indefinitely?",
-      "prompt_programing": "What exactly do 'variables' and 'loops' mean in programming? Why are they so important?"
-    },
     "SettingsPanel": {
-      "title": "Settings",
       "developerMode": "Developer Mode",
       "answerCardWaitingTime": "Answer Card Waiting Time",
       "enableWaitingTime": "Enable Waiting Time",
-      "waitingTime": "Waiting Time",
-      "seconds": "Seconds",
-      "currentSettingOff": "Current Setting: Display answer immediately without waiting",
-      "currentSettingOn": "Current Setting: Display answer after waiting",
-      "tabs": {
-        "general": "General",
-        "model": "Model",
-        "prompt": "Agent Settings",
-        "about": "About"
-      },
-      "header": {
-        "close": "Close"
-      },
-      "language": {
-        "label": "Interface Language",
-        "zh": "中文",
-        "en": "English",
-        "saveHint": "After selecting a language, click the \"Confirm\" button at the bottom to save changes",
-        "changeSuccess": "Language has been switched to English!"
-      },
-      "chatHistory": {
-        "title": "Chat History Management",
-        "export": "Export Chat History",
-        "importLabel": "Import Chat History",
-        "importButton": "Select File",
-        "importTips": "Supports importing previously exported JSON format chat history files",
-        "clearAll": "Clear All Chat History",
-        "clearAllTips": "A backup will be automatically exported before clearing"
-      },
-      "footer": {
-        "cancel": "Cancel",
-        "confirm": "Confirm",
-        "saved": "Saved",
-        "saveSuccess": "Settings saved!"
-      },
-      "about": {
-        "title": "About WisClick",
-        "email": "Email:",
-        "github": "GitHub:"
-      }
+      "seconds": "Seconds"
     },
     "ModelConfigPanel": {
       "mainModel": "Main Model Configuration",
@@ -62,8 +12,6 @@
       "optionModelTip": "Recommend fast models like gemini-2.0-flash for a quicker answer experience.",
       "useCustomFullURL": "Use Custom Full URL",
       "fullURLLabel": "Complete Request URL",
-      "presetLabel": "Preset Configuration",
-      "selectPreset": "Select Preset Configuration",
       "baseURLLabel": "Base URL",
       "endpointLabel": "API Path",
       "apiKeyLabel": "API Key",
@@ -71,23 +19,8 @@
       "testConnection": "Test Connection",
       "testing": "Testing...",
       "testSuccess": "Connection successful!",
-      "testFailed": "Connection failed:",
       "invalidConfig": "Please fill in endpoint and model first.",
       "loadDefault": "Load Default Config"
-    },
-    "AgentConfigPanel": {
-      "mainAgent": "Main Model Agent Settings",
-      "learningMode": "Socratic Questioning",
-      "learningModeDesc": "Inspire thinking, lead beyond. Through Q&A interaction, stimulate independent thinking. Think differently.",
-      "learningModeEnglish": "Socratic Questioning (English)",
-      "learningModeEnglishDesc": "Inspire thinking, lead beyond. Through Q&A interaction, stimulate independent thinking. Think differently.",
-      "testMode": "Casual Conversation",
-      "testModeDesc": "Communicate freely, chat naturally.",
-      "optionAiMode": "Precise Response (Predict Answer)",
-      "optionAiModeDesc": "Tailor your options, think from your perspective to answer.",
-      "optionAgent": "Option Model Agent Settings",
-      "selectMode": "Select Agent Mode",
-      "optionDefault": "Please select a mode"
     },
     "AgentChat": {
       "aside": {
@@ -163,7 +96,6 @@
         "title": "Review",
         "subtitle": "Organized by concept; not part of the chat",
         "createdAt": "Generated {{time}}",
-        "close": "Close review",
         "stop": "Stop",
         "timeout": "Writing the review timed out. You can try again.",
         "invalid": "The review was not usable. You can try again.",
@@ -172,7 +104,6 @@
         "empty": "No review yet.",
         "staleNote": "You have learned more since this review. You can regenerate it.",
         "summary": "Summary",
-        "figures": "Related figures: {{list}}",
         "misconceptions": "Where you stumbled",
         "openPoints": "Still to confirm",
         "note": "The review stays out of the chat and does not change the plan; misunderstandings are paraphrased",
@@ -234,7 +165,6 @@
         "backToQuestions": "Back to questions ({{count}})",
         "node": "{{name}}, {{status}}",
         "nodeAsk": "{{name}}, {{status}}, ask about it",
-        "nodeJump": "{{name}}, {{status}}, go to explanation",
         "questionTab": "Question {{number}}, {{status}}"
       },
       "plan": {
@@ -371,8 +301,7 @@
         "errorTimeout": "The request timed out: the model did not respond in time.",
         "errorNetwork": "The network connection failed. Check your network or endpoint, then send again.",
         "errorFailed": "The request failed. See the details below.",
-        "toolUnsupported": "If it keeps failing, the current endpoint may not support tool calls (endpoint: {{endpoint}}, model: {{model}}). Please switch to an endpoint or model that supports tools (recommended: deepseek-flash).",
-        "optionsUnavailableHint": "Answer options are temporarily unavailable; you can type your own answer."
+        "toolUnsupported": "If it keeps failing, the current endpoint may not support tool calls (endpoint: {{endpoint}}, model: {{model}}). Please switch to an endpoint or model that supports tools (recommended: deepseek-flash)."
       },
       "config": {
         "title": "Settings",
@@ -463,8 +392,6 @@
       "toolCard": {
         "toolLabels": {
           "ask_question": "Ask",
-          "visualize": "Visualize",
-          "explain_card": "Diagram",
           "fallback": "Tool"
         },
         "states": {
@@ -500,7 +427,6 @@
       },
       "questionGroup": {
         "title": "{{count}} question(s) in this turn",
-        "hint": "Open any question to answer; this turn continues once all are answered",
         "preparing": "Preparing",
         "pending": "To answer",
         "answered": "Answered",
@@ -509,24 +435,9 @@
         "explain": "Explain it to me",
         "explained": "Explanation requested",
         "deferred": "Deferred",
-        "optionsReady": "{{count}} options",
-        "manual": "Answer manually",
         "open": "Answer",
-        "openAria": "Open this question to answer",
-        "yourAnswer": "Your answer: {{answer}}",
         "skip": "Skip this question"
       }
-    },
-    "PromptConfigPanel": {
-      "mainAgent": "Main Model Agent Settings",
-      "optionAgent": "Option Model Agent Settings",
-      "selectMode": "Select Agent Mode",
-      "optionDefault": "Please select a mode",
-      "advancedTitle": "Advanced Settings",
-      "advancedTips": "After selecting a preset mode, the system will automatically apply the prompt settings most suitable for that mode. For more advanced customization, please contact the administrator."
-    },
-    "UserInput": {
-      "placeholder": "Ask what you want to know."
     },
     "AnswerCard": {
       "submit": "Submit",
@@ -535,7 +446,6 @@
       "basic": "Basic",
       "familiar": "Familiar",
       "expert": "Expert",
-      "custom": "Custom",
       "aiError": "AI Prediction Failed",
       "aiErrorTips": "You can provide a custom answer on the right side",
       "placeholder": "Enter your insights here... (Press Enter to send, Shift + Enter to newline)",
@@ -551,87 +461,6 @@
       "waitSettingsTitle": "Thinking time before answering",
       "waitSettingsDescription": "Wait 5 seconds by default before viewing and choosing suggested answers. Choose 0–30 seconds, or turn this off to answer immediately. Saved automatically; applies the next time you open a question.",
       "questionDetails": "Question"
-    },
-    "WelcomeScreen": {
-      "welcome": "Welcome to ",
-      "title": "WisClick",
-      "description": "Hello, what do you want to learn today? Please directly propose the field or knowledge you want to understand.",
-      "quickStart": "Quick Start"
-    },
-    "HeaderButtons": {
-      "mainModel": "Main Model - Click to open settings",
-      "optionModel": "Option Model - Click to open settings",
-      "settings": "Settings",
-      "newChat": "New Chat",
-      "debug": "Debug",
-      "developerMode": "Developer Mode",
-      "history": "History",
-      "language": "Switch Language"
-    },
-    "ChatLayout": {
-      "pendingQuestions": "Pending Questions",
-      "totalQuestions": "Here are ",
-      "questions": "questions",
-      "answered": "answered"
-    },
-    "ChatWindow": {
-      "thinking": "Thinking",
-      "scrollToBottom": "Back to latest"
-    },
-    "ThinkingBlock": {
-      "thinking": "Thinking",
-      "done": "Thought deeply",
-      "charCount": "{{count}} chars"
-    },
-    "MessageBubble": {
-      "copy": "Copy",
-      "copied": "Copied",
-      "copyError": "Copy failed",
-      "copySuccess": "Copy success",
-      "retry": "Retry",
-      "retryError": "Retry failed",
-      "retrySuccess": "Retry success",
-      "thinking": "Thinking..."
-    },
-    "HistorySidebar": {
-      "title": "Dialogue History",
-      "export": "Export Dialogue History",
-      "import": "Import Dialogue History",
-      "clear": "Clear Dialogue History"
-    },
-    "ChatPage": {
-      "title": "WisClick-Socratic Enlightenment Method",
-      "developerMode": "Developer Mode",
-      "developerModeDesc": "Developer mode allows you to view the current model configuration and prompt.",
-      "initPrompt": "Hello, what do you want to learn today? Please directly propose the field or knowledge you want to understand.",
-      "uiInitPrompt": "Hello, what do you want to learn today? Please directly propose the field or knowledge you want to understand.",
-      "question": "Question",
-      "answer": "Answer",
-      "summary": "Summary",
-      "newChat": "New Chat",
-      "developerModeOn": "Developer mode is on",
-      "developerModeOff": "Developer mode is off"
-    },
-    "QuestionCard": {
-      "exploreQuestion": "Explore Question",
-      "answered": "(Answered)",
-      "confirmed": "Confirmed",
-      "AIPreparing": "AI Preparing...",
-      "AIProcessing": "AI Processing...",
-      "AICompleted": "AI Completed!",
-      "AIError": "AI Prediction Failed",
-      "AIErrorTips": "You can provide a custom answer on the right side",
-      "canAnswer": "Click to answer",
-      "deleteQuestion": "Delete Question"
-    },
-    "AnswerMessageCard": {
-      "none": "Blank",
-      "heard": "Heard",
-      "basic": "Basic",
-      "familiar": "Familiar",
-      "expert": "Expert",
-      "custom": "Custom",
-      "questionAnswer": "Question Answer"
     },
     "SystemPrompts": {
       "optionAiMode": "# Knowledge Level Assessment Mode\n@Role\nYou will receive a question and play the role of students at five different levels of understanding, giving one answer per level, informed by the preceding explanation.\n\n@Levels (level must be one of these five values)\n- none: completely lost, does not understand what the question asks\n- heard: has heard of it, but does not understand the explanation\n- basic: entry-level, a basic understanding\n- familiar: quite familiar\n- expert: expert-level command\n\n@Principles\n- Each answer is brief and precise, preferably under 20 words\n- Clear distinction between levels\n- Expression matches the level's role, but avoid self-rating words like \"familiar\" or \"mastered\"\n- Answer in first person, as the student\n- Respond in the same language as the question.",
