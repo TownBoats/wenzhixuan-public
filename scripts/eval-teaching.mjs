@@ -126,7 +126,18 @@ const TOPICS = SWITCH ? SWITCH_TOPICS : {
     { plan: '我只想弄懂原因，不需要讲怎么治理' },
     explain,
   ],
+  // 结构类题目：检验题干描述树结构时是否先配图（不在默认主题里，用 PROBE_TOPICS=bst 选）
+  bst: [
+    '教我二叉搜索树的旋转，就是 AVL 树里用的那种。',
+    '我知道二叉搜索树左边小右边大，但不知道旋转之后谁接到谁下面',
+    pick,
+    explain,
+    '右旋就是左孩子升上去当根，它原来的右子树挂到原来根的左边，中序遍历不变',
+    '我懂了，下一个',
+  ],
 };
+/** 默认只跑这五个，保持与历次评估可比。 */
+const DEFAULT_TOPICS = ['binary', 'bayes', 'closure', 'derivative', 'inflation'];
 
 /**
  * 模型学生的人设：开场白固定（与脚本首轮一致），之后的动作由学生模型读对话决定。
@@ -152,6 +163,10 @@ const PERSONAS = {
   inflation: {
     opening: TOPICS.inflation?.[0],
     profile: '高中生，没学过经济学，觉得通胀就是“东西变贵了”，听说过“印钱太多会通胀”但说不出机制；不清楚物价水平和某样东西涨价的区别。只想弄懂原因，对怎么治理不感兴趣。',
+  },
+  bst: {
+    opening: TOPICS.bst?.[0],
+    profile: '大二学生，学过二叉树遍历和二叉搜索树的插入、查找，知道左小右大和中序遍历有序；没学过平衡树，光看文字描述很难在脑子里搭出几个节点的父子关系，经常把左右弄反。',
   },
 };
 
@@ -255,7 +270,7 @@ function describeAction(action, questions) {
   }).join('\n') || '（全部跳过）';
 }
 
-const selected = (process.env.PROBE_TOPICS || Object.keys(TOPICS).join(','))
+const selected = (process.env.PROBE_TOPICS || (SWITCH ? Object.keys(TOPICS) : DEFAULT_TOPICS).join(','))
   .split(',').map((item) => item.trim()).filter((item) => TOPICS[item]);
 if (selected.length === 0) {
   console.log(`PROBE_TOPICS 无效，可选：${Object.keys(TOPICS).join(', ')}`);
@@ -555,6 +570,7 @@ const summary = {
   '追问每轮题数': all.filter((turn) => turn.style !== 'direct').map((turn) => turn.questions.length).join(' ') || '无',
   图: tools.filter((item) => item.refId).length,
   题目带引用: rate(questions, (item) => item.refs.length > 0),
+  '长题干（≥80 字）带引用': rate(questions.filter((item) => [...item.text].length >= 80), (item) => item.refs.length > 0),
   正文图引用: `${topics.reduce((sum, topic) => sum + topic.links.length, 0)}（失效 ${topics.reduce((sum, topic) => sum + topic.brokenLinks.length, 0)}）`,
   '正文概念链接（每轮个数）': all.map((turn) => turn.conceptLinks?.ids.length ?? 0).join(' '),
   '概念链接计划外/同轮重复': `${all.reduce((sum, turn) => sum + (turn.conceptLinks?.unknown.length ?? 0), 0)}/${all.reduce((sum, turn) => sum + (turn.conceptLinks?.repeated.length ?? 0), 0)}`,

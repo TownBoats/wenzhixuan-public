@@ -102,13 +102,18 @@ test('system prompt 只由模式决定，外部塞不进自定义提示词', () 
 });
 
 // 拆分后与 1fae9f7 的 socratic.md 逐字相同（6eef8f038333…）；此后只有 D9 的两处：「一轮只推进一个概念」与首轮先铺垫；
-// 以及评估遗留第 4 项在共用部分加的一句：概念 id 不进正文；三期 V1 把概念链接改为计划里的概念首次提到即链（浮窗入口）
-test('追问的拼装结果固定：拆分逐字不变，只多出 D9 的两处、概念 id 一句与概念链接一句', () => {
-  assert.equal(createHash('sha256').update(socraticMd).digest('hex'), '14f0c7b6843077c5fcf785afc48133b5f7b93b417e1b39b99a1334a7e9fb1d87');
+// 以及评估遗留第 4 项在共用部分加的一句：概念 id 不进正文；三期 V1 把概念链接改为计划里的概念首次提到即链（浮窗入口）；
+// 12-01 共用部分加「题目难想象时先配图」一条
+test('追问的拼装结果固定：拆分逐字不变，只多出 D9 的两处、概念 id 一句、概念链接一句与题目配图一条', () => {
+  assert.equal(createHash('sha256').update(socraticMd).digest('hex'), 'a0183a661c33955b10f1594e883503e074d84816315227e55addef160da10655');
   assert.equal(socraticMd.includes('**一轮只推进一个概念**'), true);
   assert.equal(socraticMd.includes('不要只有题目没有正文'), true);
   assert.equal(socraticMd.includes('概念 id 只给程序用'), true);
   assert.equal(socraticMd.includes('还没讲到的都算'), true);
+  for (const text of [socraticMd, directMd]) {
+    assert.equal(text.includes('题目光靠文字难想象时，先配一张图'), true);
+    assert.equal(text.includes('图只画已知条件，不画答案'), true);
+  }
   assert.equal(socraticMd.includes('提到之前讲过的概念时'), false);
   assert.equal(socraticMd.includes('摸底的第一轮可以直接问'), false);
 });

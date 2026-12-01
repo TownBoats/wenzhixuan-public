@@ -163,7 +163,7 @@ turn 状态为 streaming / awaiting_user / completed / failed / cancelled / inte
 
 ### 引用与跳转（2026-11-25）
 
-`explain_card` / `visualize` 的就绪结果带程序生成的 `refId`（`fig-` + 6 位）；`agent/references.js` 负责编号、收集与解析。正文用 `[文字](#ref:fig-…)`、`[文字](#concept:id)`（三期 V1 起，计划里的概念每轮首次提到即链，含没讲过的，点开是概念浮窗），题目用可选 `refs`（至多 3 个，本轮刚画的图写 `latest_figure`）；未知引用忽略并在结果中告知模型。概念指向它最近一次成为当前概念的轮次。
+`explain_card` / `visualize` 的就绪结果带程序生成的 `refId`（`fig-` + 6 位）；`agent/references.js` 负责编号、收集与解析。正文用 `[文字](#ref:fig-…)`、`[文字](#concept:id)`（三期 V1 起，计划里的概念每轮首次提到即链，含没讲过的，点开是概念浮窗），题目用可选 `refs`（至多 3 个，本轮刚画的图写 `latest_figure`）；未知引用忽略并在结果中告知模型。概念指向它最近一次成为当前概念的轮次。题干要学生想象树、图、几何等结构或条件繁多时，共用指令要求先在正文画出题目已给的样子（不画答案）再用 `latest_figure` 引用（2026-12-01，只靠指令，程序不强制）。
 
 `projectReferences` 给出页面可跳转的目录与“图 N”编号。跳转在页内比对 `data-ref-target`，不拼选择器、不改地址；失效引用显示为普通文字。从答题卡跳转只隐藏卡片，草稿保留。被引用内容（标题与所在轮讲解开头 500 字）作为材料发给副模型，优先级在约定之后、本轮正文之前。旧图没有 `refId`，照常显示但不可引用；旧代码丢弃 `refs`。
 
@@ -229,9 +229,9 @@ ExplainCard 就绪态使用空 sandbox 和限制性 CSP，不给模型脚本执�
 
 ## 11. 兼容依赖和清理边界
 
-新路径仍使用 AnswerCard → MarkdownRenderer，以及 ModelConfigPanel、ConfigManager、SettingsSection、AnswerWaitSettings、useMediaQuery、answerPreferences、候选提示词服务。不能按“旧组件目录”整体删除。questionAdapter 的 `toQuestionCardModel` 现仅被测试引用，其余为现行答案适配函数。
+新路径仍使用 AnswerCard → MarkdownRenderer，以及 ModelConfigPanel、ConfigManager、SettingsSection、AnswerWaitSettings、useMediaQuery、answerPreferences、候选提示词服务。不能按“旧组件目录”整体删除。questionAdapter 只保留现行答案适配函数。
 
-旧 ChatPage 及专用 hooks/lib/解析器/旧 UI 共 28 个文件已于 2026-11-25 按用户要求删除，清单见 [清理盘点](../tasks/cleanup-2026-11-25.md)。`/design`、ui-review 是有效开发入口，闲置 LandingPage 用途另行判断。历史兼容和旧配置键的退役需要单独产品决定。
+旧 ChatPage 及专用 hooks/lib/解析器/旧 UI 共 28 个文件已于 2026-11-25 按用户要求删除，清单见 [清理盘点](../tasks/cleanup-2026-11-25.md)。2026-12-01 第二轮又删除 LandingPage、ui-review 入口、三个无引用依赖和旧翻译键；`/design` 是现有的开发预览入口。历史兼容和旧配置键的退役需要单独产品决定。
 
 ### 学习链路撤销（2026-11-03）
 

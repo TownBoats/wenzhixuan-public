@@ -59,7 +59,8 @@ export const ASK_QUESTION_INPUT_SCHEMA = jsonSchema({
       items: { type: 'string' },
       description:
         `可选，这道题要学生对照的图或讲解，至多 ${MAX_REFS} 个：图的 refId（如 fig-k3x9ab）、` +
-        `concept:概念id；本轮刚画、还不知道编号的图写 ${LATEST_FIGURE}。学生可从题目跳过去看`,
+        `concept:概念id；本轮刚画、还不知道编号的图写 ${LATEST_FIGURE}。学生可从题目跳过去看。` +
+        '题干描述树、图、几何等结构时，先画出题目已给的样子（不画答案）再引用它',
     },
   },
   // 声明必填以促使主模型填写；漏写时不拒绝问题，由材料组装兜底
