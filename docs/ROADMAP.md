@@ -68,7 +68,7 @@
 | V3 | 复盘生成与保存 | 已验收（2026-11-30，[记录](tasks/teaching-phase3/v3-2026-11-30.md)；真实端点 3/3，误解都引用了那条误解回答，清洗丢弃 0） | `4267993` |
 | V4 | 复盘视图与概念串联 | 已验收（2026-12-01，[记录](tasks/teaching-phase3/v4-2026-11-30.md)；浏览器五档 80/80） | `9a6e7c0`（与 V5 合并提交） |
 | V5 | HTML 副本导出 | 已验收（2026-12-01，[记录](tasks/teaching-phase3/v5-2026-11-30.md)；离线打开五档 50/50） | `9a6e7c0` |
-| V6 | 集成验证与真实模型评估 | 已验收（2026-12-01，[评估](tasks/teaching-phase3/evaluation-2026-11-30.md)；整体流程五档 80/80；真实模型 5 主题，小测抽查 21 题答案全对） | 待填 |
+| V6 | 集成验证与真实模型评估 | 已验收（2026-12-01，[评估](tasks/teaching-phase3/evaluation-2026-11-30.md)；整体流程五档 80/80；真实模型 5 主题，小测抽查 21 题答案全对） | `f3932e9` |
 
 E5 规则已确认（2026-11-29）；任务细节见 [TASKS](tasks/teaching-phase3/TASKS.md)。真实端点凭据只经环境变量；V1 浮窗探针：`node scripts/probe-aside.mjs`；V2 出题探针：`node scripts/probe-quiz.mjs`；V3 复盘探针：`node scripts/probe-review.mjs`。
 
