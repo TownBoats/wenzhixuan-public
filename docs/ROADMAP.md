@@ -25,8 +25,8 @@
 | Agent 升级 A–G | 苏格拉底式教学 Agent MVP | 完成，2026-11-01 归档 | [归档](archive/agent-upgrade-2026-11-01/README.md)、[阶段总结](knowledge/agent-upgrade-summary.md) |
 | 零散改进 | 上下文窗口显示、TXT 导出、完整备份、测试保活 | 完成并发布（11-03～11-21） | [docs 索引](README.md) |
 | 教学一期 | 公式、候选材料、直接引导、学习计划、前置概念、引用跳转 | 完成，已推送 dev 与 main（`1fae9f7`） | [契约](tasks/teaching-phase1/README.md)、[评估](tasks/teaching-phase1/evaluation-2026-11-25.md) |
-| 教学二期 | 布局与教学方式 | 完成并验收；`5aaae13`…`2dbf98d` 只在本地 dev，未推送 | [契约](tasks/teaching-phase2/README.md)、[评估](tasks/teaching-phase2/evaluation-2026-11-27.md) |
-| **教学三期** | 概念与复盘 | **已完成（V1–V6 已验收，2026-12-01）** | [契约](tasks/teaching-phase3/README.md)、[任务](tasks/teaching-phase3/TASKS.md)、[ADR-007](decisions/ADR-007-concept-asides-quiz-review.md) |
+| 教学二期 | 布局与教学方式 | 完成并验收，2026-12-01 已推送 dev 与 main | [契约](tasks/teaching-phase2/README.md)、[评估](tasks/teaching-phase2/evaluation-2026-11-27.md) |
+| **教学三期** | 概念与复盘 | **已完成（V1–V6 已验收，2026-12-01），已推送 dev 与 main** | [契约](tasks/teaching-phase3/README.md)、[任务](tasks/teaching-phase3/TASKS.md)、[ADR-007](decisions/ADR-007-concept-asides-quiz-review.md) |
 | 教学四期 | 压缩与摘要、因材施教 | 只有方向 | 本文件 §3 |
 
 ## 3. 需求分期与状态
