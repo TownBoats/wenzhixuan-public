@@ -9,8 +9,10 @@ import {
   CONTEXT_MAX_LENGTH,
   QUESTION_MAX_LENGTH,
   REJECT_NEEDS_FIGURE,
+  REJECT_NEEDS_SCENE,
   createAskQuestionTool,
   looksStructural,
+  refersToScene,
   validateAskQuestionInput,
 } from '../tools/askQuestion.js';
 
@@ -290,4 +292,53 @@ test('结构类题目本轮没图：退回一次，原样重提放行；有图�
   assert.equal((await build(() => true).execute({ question, context: '无', answer: '无' }, { toolCallId: 'd' })).status, 'ready');
   assert.equal((await build(() => false, ['fig-abc123']).execute({ question, context: '无', answer: '无' }, { toolCallId: 'e' })).status, 'ready');
   assert.equal((await build(undefined).execute({ question, context: '无', answer: '无' }, { toolCallId: 'f' })).status, 'ready');
+});
+
+// ────────────────────────────── 场景可见（2026-12-02） ──────────────────────────────
+
+test('refersToScene：具名线程与「上面的代码」「其他代码不变」这类回指才算', () => {
+  for (const text of [
+    '线程 2 跳出循环后打印出来的 a，有没有可能是 0？',
+    '把 volatile 加在 a 上，其他代码不变，还能保证吗？',
+    '上面那段代码里 flag 的作用是什么？',
+    '沿用前面的例子，结果会变吗？',
+    '其余都不变，再算一次？',
+  ]) {
+    assert.equal(refersToScene(text), true, text);
+  }
+  for (const text of ['两个线程各执行 10 万次 count++，结果一定是 20 万吗？', '线程一直空转会怎样？', '线程安全是什么意思？', '线程 ID 有什么用？', '闭包捕获的是什么？']) {
+    assert.equal(refersToScene(text), false, text);
+  }
+});
+
+test('题干指代场景却看不到代码：退回一次，原样重提放行；题干有代码或正文已贴代码直接放行；不提供 hasSceneText 时不检查', async () => {
+  const question = '线程 2 跳出循环后打印出来的 a，有没有可能是 0？';
+  const build = (hasSceneText) =>
+    createAskQuestionTool({
+      mode: SOCRATIC,
+      optionConfig: OPTION_CONFIG,
+      optionSystemPrompt: 'p',
+      generateOptions: createSpy({ status: 'ready', options: READY_OPTIONS }).fn,
+      hasSceneText,
+    });
+
+  const tool = build(() => false);
+  const first = await tool.execute({ question, context: '线程 1 写 a = 1; flag = true;', answer: '可能' }, { toolCallId: 'a' });
+  assert.equal(first.status, 'rejected');
+  assert.equal(first.reason, REJECT_NEEDS_SCENE);
+  assert.match(first.message, /代码块/);
+  assert.equal((await tool.execute({ question: '闭包是什么？', context: '无', answer: '无' }, { toolCallId: 'b' })).status, 'ready', '不指代场景的题不退');
+  assert.equal((await tool.execute({ question, context: '无', answer: '可能' }, { toolCallId: 'c' })).status, 'ready', '同一道题只退一次');
+
+  const inline = '线程 1 执行 `a = 1; flag = true;`，线程 2 空转等 `flag` 后打印 `a`，可能是 0 吗？';
+  assert.equal((await build(() => false).execute({ question: inline, context: '无', answer: '无' }, { toolCallId: 'd' })).status, 'ready');
+  assert.equal((await build(() => true).execute({ question, context: '无', answer: '无' }, { toolCallId: 'e' })).status, 'ready');
+  assert.equal((await build(undefined).execute({ question, context: '无', answer: '无' }, { toolCallId: 'f' })).status, 'ready');
+});
+
+test('字段描述写明 context 学生看不到、代码要写进题干', () => {
+  const tool = createAskQuestionTool({ mode: SOCRATIC });
+  const schema = tool.inputSchema.jsonSchema;
+  assert.match(schema.properties.context.description, /学生看不到/);
+  assert.match(schema.properties.question.description, /代码块/);
 });

@@ -79,7 +79,7 @@ sequenceDiagram
 
 | 工具 | 输入与校验 | 输出与运行影响 |
 | --- | --- | --- |
-| `ask_question` | question 去空白 1–500 字符，context 可选、至多 2000；未知字段拒绝，另做模式与本轮重复文本检查 | 程序生成 questionId；ready 结果含 question/options/optionsStatus/nextAction；`nextAction:'await_user'` 触发停止 |
+| `ask_question` | question 去空白 1–500 字符，context 可选、至多 2000（只给副模型，学生看不到；字段描述写明代码和场景要写进题干）；未知字段拒绝，另做模式与本轮重复文本检查，以及先配图、场景可见两种一次性退回 | 程序生成 questionId；ready 结果含 question/options/optionsStatus/nextAction；`nextAction:'await_user'` 触发停止 |
 | `visualize` | title 1–80，html 至多 60,000 字符，校验字段与非空 | 返回可渲染 HTML；不等待学生，不触发提问停止条件 |
 | `explain_card` | title 1–80，svg 至多 30,000 字符，检查 SVG 形状、viewBox 等 | 返回 SVG 讲解结果及 viewBox；不打断运行 |
 
@@ -91,7 +91,7 @@ JSON schema 是第一层声明，工具内手写校验是第二层。SDK 可以�
 
 ## 6. 预算、停止与失败
 
-- 主运行最多 5 步（2026-12-01 由 3 步放宽，给“先配图”退回后画图重提留余量），固定 120 秒；副模型最多 45 秒且不超过主运行剩余预算；候选服务并发上限 4，超出排队。
+- 主运行最多 5 步（2026-12-01 由 3 步放宽，给“先配图”退回后画图重提留余量；12-02 起“场景可见”退回共用这份余量），固定 120 秒；副模型最多 45 秒且不超过主运行剩余预算；候选服务并发上限 4，超出排队。
 - 重试参数为 `maxRetries:0`，整轮重试由用户命令处理。
 - 停止条件是 `stepCountIs(3)` 或最后一步某个 ask_question 结果带 `nextAction:'await_user'`；不是仅看到工具名就停。
 - 结束原因保留 completed / awaiting_user / failed / cancelled / limit_reached。
@@ -165,6 +165,10 @@ turn 状态为 streaming / awaiting_user / completed / failed / cancelled / inte
 
 `explain_card` / `visualize` 的就绪结果带程序生成的 `refId`（`fig-` + 6 位）；`agent/references.js` 负责编号、收集与解析。正文用 `[文字](#ref:fig-…)`、`[文字](#concept:id)`（三期 V1 起，计划里的概念每轮首次提到即链，含没讲过的，点开是概念浮窗），题目用可选 `refs`（至多 3 个，本轮刚画的图写 `latest_figure`）；未知引用忽略并在结果中告知模型。概念指向它最近一次成为当前概念的轮次。题干要学生想象树、图、几何等结构或条件繁多时，共用指令要求先在正文画出题目已给的样子（不画答案）再用 `latest_figure` 引用，一轮通常一到两张图。2026-12-01 起程序兜底：`looksStructural`（含树、节点、数组、链表、有向/无向图、顶点、区间、坐标、三角形、电路、表格、矩阵，或 3 个以上数字）且本轮没画图、题目没引用图时，`ask_question` 以 `needs_figure` 退回一次；同一道题原样重提即放行，退回不记入去重。同一步有这类退回时停止条件不触发，让模型画图重提；页面不显示这条退回。程序不判断图是否画对、是否泄露答案。
 
+**题干场景可见**（2026-12-02，[记录](../tasks/question-scene-terms-2026-12-02.md)）：学生只看得到题干和正文，`context`、`answer` 都看不到。试用中模型把双线程代码只写在 `context` 里，学生两次问“线程 2 在哪里”；改过例子后又写“其他代码不变”。共用指令要求：题目基于代码时完整代码以代码块写进题干（放不下就在本轮正文贴出再问），改过的例子贴改后的完整版本并注释改动行，不把代码画成图代替代码，不引用与当前代码不一致的旧图。程序兜底：`refersToScene`（具名线程如“线程 2”“线程 A”，或“上面的代码”“前面的例子”“其他代码不变”这类回指）命中、题干没有反引号代码、本轮正文也没有围栏代码块时，`ask_question` 以 `needs_scene` 退回一次；规则与停止条件同 `needs_figure`（原样重提放行、不记去重、同一步有退回不停、页面不显示）。这是关键词启发式：已写全场景的“线程 A”题会被误退一次，未用这些说法的缺场景题拦不住；程序不判断代码是否写全。
+
+**题里不出现没讲过的东西**（同日）：试用中题干直接用了 AtomicInteger、“自旋”，正文没讲过，学生自称会 CAS 不代表认识这些周边术语。共用指令要求先在正文用一两句讲清再提问，讲不清就换问法。计划外的术语（类名、API、专有名词）首次出现时写 `[说法](#term:术语)`，见下节概念浮窗。
+
 `projectReferences` 给出页面可跳转的目录与“图 N”编号。跳转在页内比对 `data-ref-target`，不拼选择器、不改地址；失效引用显示为普通文字。从答题卡跳转只隐藏卡片，草稿保留。被引用内容（标题与所在轮讲解开头 500 字）作为材料发给副模型，优先级在约定之后、本轮正文之前。旧图没有 `refId`，照常显示但不可引用；旧代码丢弃 `refs`。
 
 ### 候选答案材料与调试（2026-11-25）
@@ -179,13 +183,13 @@ turn 状态为 streaming / awaiting_user / completed / failed / cancelled / inte
 
 ### 概念浮窗与旁注（2026-11-29，三期 V1）
 
-就某个概念或某段话单独讲，默认不打乱主线。四个入口打开同一个浮窗：正文里的概念链接、宽屏学习路径节点（展开时连同概念名）、窄屏计划行里的概念、选中讲解或题目里的文字后出现的“问一问”。正文概念链接与路径节点从“跳转”改为“打开浮窗”，浮窗里有“跳到原讲解”；图的链接与题目引用仍是跳转。没讲过的概念也能问。
+就某个概念或某段话单独讲，默认不打乱主线。四个入口打开同一个浮窗：正文里的概念链接、宽屏学习路径节点（展开时连同概念名）、窄屏计划行里的概念、选中讲解或题目里的文字后出现的“问一问”。2026-12-02 起多一个入口：正文或题干里的术语链接 `[说法](#term:名称)`（`#term` 缺名称时用链接文字，名称至多 40 字），用于计划外的术语；它不是引用目标，不进引用目录，首问“「术语」是什么？它在这里起什么作用？”。正文概念链接与路径节点从“跳转”改为“打开浮窗”，浮窗里有“跳到原讲解”；图的链接与题目引用仍是跳转。没讲过的概念也能问。
 
-正文概念链接要靠主线模型写出。二期的指令只要求链“之前讲过的概念”，实测几乎不出现（二期评估 15 轮 0 个），V1 改为 `teaching-base.md`：每轮正文第一次提到计划里的概念（讲过、正在讲、没讲到的都算）就写 `[自然说法](#concept:id)`，每个概念每轮只链一次，不为加链接而提概念。渲染层只认计划里存在的 id，其他的显示为普通文字。链接出现率由 `probe-aside.mjs` 与 `eval-teaching.mjs` 统计。
+正文概念链接要靠主线模型写出。二期的指令只要求链“之前讲过的概念”，实测几乎不出现（二期评估 15 轮 0 个），V1 改为 `teaching-base.md`：每轮正文第一次提到计划里的概念（讲过、正在讲、没讲到的都算）就写 `[自然说法](#concept:id)`，每个概念每轮只链一次，不为加链接而提概念。渲染层只认计划里存在的 id，其他的显示为普通文字。模型偶尔把整个链接包进反引号，会渲染成代码原文；12-02 起两个 Markdown 渲染器先用 `unwrapCodedLinks` 去掉只包着 `#ref` / `#concept` / `#term` 链接的反引号（围栏代码块内不动），指令也写明链接不放进反引号。链接出现率由 `probe-aside.mjs` 与 `eval-teaching.mjs` 统计。
 
 - **旁路调用**：`agent/services/sideCall.js`。`streamAside` 经 `runModelTurn` 单次流式、无工具，用主模型配置快照，默认 90 秒，`maxRetries:0`；`generateStructured` 一次 `generateText` + 强制提交工具（供 V2/V3），对 DeepSeek/智谱注入关闭思考（与候选答案服务共用）。结果分 ok / cancelled / timeout / failed / invalid，失败只带状态码；推理内容不进返回值。SDK 的 `jsonSchema` 不校验类型，结构化结果由调用方的 `normalize` 把关。
 - **材料**：`buildAsideRequest`（`conversationState`）+ `agent/services/conceptAside.js`：计划目标与约定、所问概念及前置概念名、选中片段（≤300 字）、讲解（概念取它成为当前概念的那一轮，否则取旁注所在轮，含该轮题干），总预算约 6000 字，讲解过长时以片段为中心截取；引用链接只留文字。材料只附在首问前，之后是浮窗内问答。指令 `agent/skills/aside.md`（经 `modePrompts.ASIDE_PROMPT` 读取）：只讲所问、不展开其他概念、正文 300 字以内、不提问、不改计划、不写概念 id；DeepSeek 实测正文 223–398 字，篇幅是软约束。
-- **状态**：旁注挂在入口所在轮（`turn.asides`，可以不是最后一轮）；概念入口不在某一轮里时挂在讲它的那一轮，没讲过则挂在最新一轮；同一轮同一概念复用已有旁注。字段 `{ id, anchor:{conceptId?|quote?}, messages:[{role,text}], status, createdAt }`，状态 streaming / completed / cancelled / timeout / failed / interrupted。reducer 动作 `ASIDE_STARTED`（新建、追问或重试）/ `ASIDE_DELTA` / `ASIDE_FINISHED` 按 `asideId` + 本次调用 `runId` 守卫，迟到片段丢弃；流式文本在 `pending`，只有成功收尾才记为一条回答。一个旁注最多问 6 次，一轮最多 20 条。旁路调用与主运行各有取消信号，主运行进行中也可用；打开历史、新会话、卸载时中止。
+- **状态**：旁注挂在入口所在轮（`turn.asides`，可以不是最后一轮）；概念入口不在某一轮里时挂在讲它的那一轮，没讲过则挂在最新一轮；同一轮同一概念复用已有旁注。术语旁注按片段锚点保存（`anchor:{quote:术语}`），不新增字段、不改存储格式，挂在链接所在轮（题卡带轮次标记），找不到挂最新一轮；同一轮同一术语复用已有旁注；旧代码读到时显示为普通划词旁注。字段 `{ id, anchor:{conceptId?|quote?}, messages:[{role,text}], status, createdAt }`，状态 streaming / completed / cancelled / timeout / failed / interrupted。reducer 动作 `ASIDE_STARTED`（新建、追问或重试）/ `ASIDE_DELTA` / `ASIDE_FINISHED` 按 `asideId` + 本次调用 `runId` 守卫，迟到片段丢弃；流式文本在 `pending`，只有成功收尾才记为一条回答。一个旁注最多问 6 次，一轮最多 20 条。旁路调用与主运行各有取消信号，主运行进行中也可用；打开历史、新会话、卸载时中止。
 - **隔离**：`buildModelContext` 不读旁注；浮窗里的问答不算学生原话。“加进主线”（`ASIDE_REQUESTED_IN_MAIN`）新开一轮，来源 `aside_request`，消息“请讲讲「概念名」。”或“请讲讲这段：「片段」”，学生在浮窗里写过追问时附“我的问题：…”并把这句存为 `requestText`（算原话）；首问与选中片段是程序生成或原文，不算。待答题暂缓，主运行进行中不可用。
 - **存储与导出**：`historyStore` 白名单保留 `asides`（运行中的存为 `interrupted`，`pending`、`runId`、状态码不入库）与来源 `aside_request`；保存签名覆盖所有轮的旁注结束态与条数，流式片段不触发保存。TXT 在该轮末尾以“旁注 · 我 / 旁注 · 问知轩”列出问答。旧代码读新会话会丢弃旁注、把 `aside_request` 当 `input`，见 [ADR-007](../decisions/ADR-007-concept-asides-quiz-review.md)。
 

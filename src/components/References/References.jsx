@@ -2,7 +2,7 @@ import { useContext } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { Icon, cn } from '@/components/ui';
-import { refFromHref } from '../../agent/references.js';
+import { isTermHref, refFromHref, termFromHref } from '../../agent/references.js';
 import { ReferenceContext } from './referenceContext';
 
 function labelOf(target, t) {
@@ -14,13 +14,38 @@ function labelOf(target, t) {
 const LINK_CLASS =
   'inline text-left font-medium text-sage-700 underline decoration-sage-300 decoration-dotted underline-offset-2 hover:text-sage-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-500/30';
 
+/** 链接文字（可能夹着行内代码等元素）→ 纯文本。 */
+function plainText(node) {
+  if (node === null || node === undefined || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(plainText).join('');
+  return plainText(node.props?.children);
+}
+
 /**
  * 正文里的引用：图是页内跳转按钮；计划里的概念打开概念浮窗（浮窗里可再跳到原讲解）；
- * 失效时是普通文字。
+ * 计划外的术语打开浮窗解释这个词；失效时是普通文字。
  */
 export function ReferenceLink({ href, children }) {
   const { t } = useTranslation();
-  const { references, jump, askConcept, concepts } = useContext(ReferenceContext);
+  const { references, jump, askConcept, askTerm, concepts } = useContext(ReferenceContext);
+  if (isTermHref(href)) {
+    const term = termFromHref(href, plainText(children));
+    if (!term || !askTerm) return <span>{children}</span>;
+    return (
+      <button
+        type="button"
+        title={t('AgentChat.aside.askConcept', { name: term })}
+        onClick={(event) => {
+          event.stopPropagation();
+          askTerm(term, event.currentTarget);
+        }}
+        className={LINK_CLASS}
+      >
+        {children}
+      </button>
+    );
+  }
   const ref = refFromHref(href);
   const conceptId = ref?.startsWith('concept:') ? ref.slice('concept:'.length) : '';
   if (conceptId && askConcept && concepts?.has(conceptId)) {

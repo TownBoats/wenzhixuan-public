@@ -106,6 +106,15 @@ export function asideQuestion(anchor, conceptName) {
 }
 
 /**
+ * 点开术语链接时浮窗的首问。术语按片段锚点保存（`{ quote: 术语 }`），不新增存储字段。
+ * @param {string} term
+ */
+export function asideTermQuestion(term) {
+  const quote = normalizeAsideAnchor({ quote: term })?.quote;
+  return quote ? `「${quote}」是什么？它在这里起什么作用？` : '';
+}
+
+/**
  * 「加进主线」发给导师的消息与学生原话。
  * 学生在浮窗里自己写过追问时，附上最近一条，并把它作为 `requestText`。
  * @returns {{ text: string, requestText: string }}

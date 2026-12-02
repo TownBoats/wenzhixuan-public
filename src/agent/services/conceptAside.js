@@ -24,9 +24,9 @@ const ELLIPSIS = '……';
 const clean = (value) => (typeof value === 'string' ? value.split('​').join('').trim() : '');
 const chars = (text) => [...text];
 
-/** 讲解里的 `[名](#concept:id)`、`[名](#ref:fig-x)` 只留名字。 */
+/** 讲解里的 `[名](#concept:id)`、`[名](#ref:fig-x)`、`[名](#term:名)` 只留名字。 */
 export function stripReferenceLinks(text) {
-  return clean(text).replace(/\[([^\]]*)\]\(#(?:ref|concept):[^)\s]*\)/g, '$1');
+  return clean(text).replace(/\[([^\]]*)\]\(#(?:ref|concept|term)(?::[^)\s]*)?\)/g, '$1');
 }
 
 /** 截到 max 字：选中片段在讲解里时以它为中心，否则保留开头。 */

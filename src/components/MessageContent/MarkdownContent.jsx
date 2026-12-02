@@ -3,7 +3,7 @@ import PropTypes from 'prop-types';
 import ReactMarkdown from 'react-markdown';
 import { useTranslation } from 'react-i18next';
 import { Icon, cn } from '@/components/ui';
-import { isRefHref } from '../../agent/references.js';
+import { isRefHref, unwrapCodedLinks } from '../../agent/references.js';
 import { ReferenceLink } from '../References/References';
 import { MATH_REHYPE_PLUGINS, MATH_REMARK_PLUGINS, escapeCurrency } from '../../utils/markdownMath';
 
@@ -188,7 +188,7 @@ function MarkdownContent({ content, compact = false, size = compact ? 'small' : 
         rehypePlugins={MATH_REHYPE_PLUGINS}
         components={components}
       >
-        {escapeCurrency(content)}
+        {escapeCurrency(unwrapCodedLinks(content))}
       </ReactMarkdown>
     </div>
   );

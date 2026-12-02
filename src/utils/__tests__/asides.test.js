@@ -14,6 +14,7 @@ import {
   ASIDE_STATUS,
   asideMainRequest,
   asideQuestion,
+  asideTermQuestion,
   buildModelContext,
   collectStudentTexts,
   createInitialState,
@@ -246,6 +247,8 @@ test('首问与「加进主线」的消息：程序文案；只有学生在浮�
   assert.equal(asideQuestion({ conceptId: 'closure' }, '闭包'), '请讲讲「闭包」。');
   assert.equal(asideQuestion({ quote: '  一段\n话 ' }), '请解释这段：「一段 话」');
   assert.equal(asideQuestion({ conceptId: 'closure' }, ''), '');
+  assert.equal(asideTermQuestion(' Atomic\nInteger '), '「Atomic Integer」是什么？它在这里起什么作用？');
+  assert.equal(asideTermQuestion(''), '');
 
   const concept = { anchor: { conceptId: 'closure' }, messages: [{ role: 'user', text: '请讲讲「闭包」。' }, { role: 'assistant', text: '答' }] };
   assert.deepEqual(asideMainRequest(concept, '闭包'), { text: '请讲讲「闭包」。', requestText: '' });

@@ -20,7 +20,7 @@ import {
   buildSystemPrompt,
   toolsForMode,
 } from './modes.js';
-import { REJECT_INTERNAL_ERROR, REJECT_NEEDS_FIGURE, createAskQuestionTool } from './tools/askQuestion.js';
+import { REJECT_INTERNAL_ERROR, REJECT_NEEDS_FIGURE, REJECT_NEEDS_SCENE, createAskQuestionTool } from './tools/askQuestion.js';
 import { CONTEXT_SOURCES, buildOptionContext, visualTitle } from './services/buildOptionContext.js';
 import { createExplainCardTool } from './tools/explainCard.js';
 import { createUpdateLearningPlanTool } from './tools/updateLearningPlan.js';
@@ -28,8 +28,11 @@ import { createVisualizeTool } from './tools/visualize.js';
 import { normalizePlan, planFromMessages } from './learningPlan.js';
 import { collectReferences, createFigureId, describeRefs, resolveRefs } from './references.js';
 
-/** 每轮最多 5 步（安全上限，防模型跑飞）；留出“先配图”退回后画图再提问的余量。 */
+/** 每轮最多 5 步（安全上限，防模型跑飞）；留出“先配图”“场景可见”退回后补图或补代码再提问的余量。 */
 export const MAX_STEPS = 5;
+
+/** 一次性提醒类退回：同一步出现时本轮不停，让模型补上再重提。 */
+const REMIND_REASONS = new Set([REJECT_NEEDS_FIGURE, REJECT_NEEDS_SCENE]);
 
 /** 主运行预算 120 秒。副模型预算由副模型服务在 45s 与「主运行剩余」之间取小。 */
 export const MAIN_RUN_TIMEOUT_MS = 120_000;
@@ -249,10 +252,10 @@ export async function runTeachingAgent({
   const askQuestionReady = ({ steps }) => {
     const results = Array.isArray(steps?.at(-1)?.toolResults) ? steps.at(-1).toolResults : [];
     const asks = results.filter((item) => item?.toolName === ASK_QUESTION_TOOL);
-    // 同一步有题因“先配图”被退回时不停：让模型画图并重提，否则那道题会随本轮结束丢失
+    // 同一步有题因“先配图”“场景可见”被退回时不停：让模型补图或补代码再重提，否则那道题会随本轮结束丢失
     const hit =
       asks.some((item) => item?.output?.nextAction === 'await_user') &&
-      !asks.some((item) => item?.output?.reason === REJECT_NEEDS_FIGURE);
+      !asks.some((item) => REMIND_REASONS.has(item?.output?.reason));
     if (hit) awaitingUser = true;
     return hit;
   };
@@ -312,6 +315,7 @@ export async function runTeachingAgent({
       getRemainingMs,
       resolveRefs: (refs) => resolveRefs(refs, (ref) => references.has(ref), latestFigure),
       hasFigure: () => latestFigure !== null,
+      hasSceneText: () => /^[ \t>]*(?:```|~~~)/m.test(runText),
       buildContext: buildQuestionContext,
       onDebug: (record) => debug({ ...record, id: `option:${identity.runId}:${record.toolCallId}` }),
     }),

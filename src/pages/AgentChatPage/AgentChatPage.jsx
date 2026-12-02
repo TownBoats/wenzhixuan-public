@@ -15,7 +15,15 @@ import {
 } from '../../utils/promptMigration';
 import MessageContent from '../../components/MessageContent/MessageContent';
 import { ReferenceContext } from '../../components/References/referenceContext';
-import { asideMainRequest, asideQuestion, findReviewOriginal, quizQuestionText, turnAnchor } from '../../utils/conversationState';
+import {
+  asideMainRequest,
+  asideQuestion,
+  asideTermQuestion,
+  findReviewOriginal,
+  normalizeAsideAnchor,
+  quizQuestionText,
+  turnAnchor,
+} from '../../utils/conversationState';
 import { BrandLogo, Button, Icon, Textarea, cn } from '@/components/ui';
 import LessonPanel, { LAYOUT_SIDE, LAYOUT_TAB } from './LessonPanel';
 import { PREPARING, countQuestions, mergeQuestions } from './mergeQuestions';
@@ -447,6 +455,32 @@ function AgentChatPage() {
     if (asideId) openAsidePanel(turnId, asideId, source);
   }, [configReady, openAsidePanel]);
 
+  /**
+   * 术语链接：挂在链接所在的轮次（题卡也标了轮次），找不到就挂最新一轮；
+   * 同一轮已问过这个词时直接打开那条。
+   */
+  const askTerm = useCallback((term, source) => {
+    if (!configReady) {
+      setConfigOpen(true);
+      return;
+    }
+    const current = sessionRef.current;
+    const known = (id) => Boolean(id) && current.turns.some((turn) => turn.id === id);
+    const host = source?.closest?.('[data-aside-turn]')?.dataset.asideTurn;
+    const turnId = [host, current.turns.at(-1)?.id].find(known);
+    const anchor = normalizeAsideAnchor({ quote: term });
+    if (!turnId || !anchor) return;
+    const existing = current.turns
+      .find((turn) => turn.id === turnId)
+      ?.asides?.find((aside) => !aside.anchor?.conceptId && !aside.anchor?.quiz && aside.anchor?.quote === anchor.quote);
+    if (existing) {
+      openAsidePanel(turnId, existing.id, source);
+      return;
+    }
+    const asideId = current.askAside({ turnId, anchor, question: asideTermQuestion(anchor.quote) });
+    if (asideId) openAsidePanel(turnId, asideId, source);
+  }, [configReady, openAsidePanel]);
+
   const askQuote = useCallback(({ turnId, quote }) => {
     if (!configReady) {
       setConfigOpen(true);
@@ -656,8 +690,8 @@ function AgentChatPage() {
   };
 
   const referenceValue = useMemo(
-    () => ({ references, jump: jumpAnywhere, askConcept, concepts: conceptNames }),
-    [references, jumpAnywhere, askConcept, conceptNames],
+    () => ({ references, jump: jumpAnywhere, askConcept, askTerm, concepts: conceptNames }),
+    [references, jumpAnywhere, askConcept, askTerm, conceptNames],
   );
 
   const showTurnQuestions = (turnId) => {

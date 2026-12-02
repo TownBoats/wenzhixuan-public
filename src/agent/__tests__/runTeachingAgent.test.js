@@ -712,3 +712,43 @@ test('先配图：模型不画图、原样重提即放行，不会卡住', async
   assert.equal(result.awaitingUser, true);
 });
 
+
+// ── 场景可见：退回后不停，贴出代码再重提（2026-12-02）────────────
+const SCENE_QUESTION = '线程 2 跳出循环后打印出来的 a，有没有可能是 0？';
+
+test('场景可见：题干指代线程却没贴代码时退回且不停；下一步正文贴代码后重提放行', async () => {
+  const code = '```java\nint a = 0; boolean flag = false;\n// 线程 1\na = 1; flag = true;\n```';
+  const { result, events, calls } = await runAgent({
+    scripts: [
+      [rawCall('ask_question', { question: SCENE_QUESTION, context: '线程 1 写 a、flag', answer: '可能' }), finish('tool-calls')],
+      [
+        { type: 'text-start', id: 'code' },
+        { type: 'text-delta', id: 'code', delta: `代码补上：\n\n${code}\n` },
+        { type: 'text-end', id: 'code' },
+        rawCall('ask_question', { question: SCENE_QUESTION, context: '无', answer: '可能' }),
+        finish('tool-calls'),
+      ],
+      textScript('late', ['不该走到这里']),
+    ],
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.awaitingUser, true);
+  const outputs = events.filter((e) => e.type === 'tool-completed').map((e) => e.output);
+  assert.deepEqual(outputs.map((o) => o.reason ?? o.status), ['needs_scene', 'ready']);
+});
+
+test('场景可见：本轮正文开头已贴代码块时不退回', async () => {
+  const { result, calls } = await runAgent({
+    scripts: [
+      [
+        { type: 'text-start', id: 'code' },
+        { type: 'text-delta', id: 'code', delta: '```java\na = 1;\nflag = true;\n```\n' },
+        { type: 'text-end', id: 'code' },
+        rawCall('ask_question', { question: SCENE_QUESTION, context: '无', answer: '可能' }),
+        finish('tool-calls'),
+      ],
+    ],
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.awaitingUser, true);
+});

@@ -38,6 +38,23 @@ export const NEEDS_FIGURE_MESSAGE =
   '这道题要学生在脑中搭出结构或记住多个数值，本轮还没有图。请先用讲解卡片在正文画出题目已给出的样子（只画已知条件，不画答案），' +
   '用一两句话引出这张图，再重新提问并在 refs 写 latest_figure；同一步被退回的其他题也一起重新提问。确实不需要图时，原样再提一次即可。';
 
+/** 题干依赖学生看不到的代码或前文场景：退回一次，提醒把场景写进题干（同一道题只退一次）。 */
+export const REJECT_NEEDS_SCENE = 'needs_scene';
+
+export const NEEDS_SCENE_MESSAGE =
+  '这道题依赖一段代码或前文的场景（如「线程 2」「其他代码不变」），但学生在题卡上看不到：context 和 answer 学生都看不到，前几轮的代码他也未必记得。' +
+  '请把完整代码用代码块写进题干（改过的例子贴改后的完整版本，用注释标出改动的行），代码太长就先在本轮正文贴出再提问；同一步被退回的其他题也一起重新提问。' +
+  '场景确实已经在题干里写全时，原样再提一次即可。';
+
+/** 场景指代：具名的线程，或「上面的代码」「其他代码不变」这类回指。 */
+const SCENE_RE =
+  /线程\s*[0-9A-Z](?![A-Za-z])|(?:上面|上述|前面|刚才|之前|同样|原来)(?:的|那|这)?(?:段|个)?(?:代码|程序|例子|示例|场景)|(?:这|那)段(?:代码|程序)|(?:其他|其余)的?(?:代码|条件|部分|地方)?(?:都|均)?(?:不变|一样|相同)/;
+
+/** 题干是否在指代一段代码或前文场景。 */
+export function refersToScene(question) {
+  return SCENE_RE.test(String(question ?? ''));
+}
+
 /** 结构词：出现即视为需要在脑中搭结构。 */
 const STRUCTURE_RE = /树|节点|结点|数组|链表|有向图|无向图|顶点|区间|坐标|三角形|电路|表格|矩阵/;
 
@@ -57,11 +74,16 @@ export const ASK_QUESTION_INPUT_SCHEMA = jsonSchema({
   properties: {
     question: {
       type: 'string',
-      description: `要学生作答的问题，一个问题只包含一个主题（去空白后 1–${QUESTION_MAX_LENGTH} 字）`,
+      description:
+        `要学生作答的问题，一个问题只包含一个主题（去空白后 1–${QUESTION_MAX_LENGTH} 字）。` +
+        '学生只看得到题干和正文：题目基于代码时把完整代码用代码块写在这里',
     },
     context: {
       type: 'string',
-      description: `回答这个问题必需的事实、约定和前文结论，例如「本例中数组从 0 开始编号；前面已得出比较次数不超过 2log₂(n+1)」。系统会附上你本轮的讲解和学生本轮的输入，不必重复；更早的依据只能靠这里提供。确实没有依赖时写「无」（≤${CONTEXT_MAX_LENGTH} 字）`,
+      description:
+        `给生成候选答案的模型看的依据，学生看不到：回答这个问题必需的事实、约定和前文结论，例如「本例中数组从 0 开始编号；前面已得出比较次数不超过 2log₂(n+1)」。` +
+        `系统会附上你本轮的讲解和学生本轮的输入，不必重复；更早的依据只能靠这里提供。` +
+        `题目用到的代码和场景要写进 question 或本轮正文，不能只写在这里。确实没有依赖时写「无」（≤${CONTEXT_MAX_LENGTH} 字）`,
     },
     answer: {
       type: 'string',
@@ -147,6 +169,7 @@ function createQuestionId() {
  * @param {Function} [params.resolveRefs]      解析引用，返回 { refs, unknown }；缺省时忽略引用
  * @param {Function} [params.buildContext]     把主模型的补充说明扩展为完整教学材料；缺省时只用补充说明
  * @param {() => boolean} [params.hasFigure]   本轮是否已画图；提供时启用“先配图”的一次性退回
+ * @param {() => boolean} [params.hasSceneText] 本轮正文是否已贴出代码块；提供时启用“场景可见”的一次性退回
  * @param {(record: Object) => void} [params.onDebug] 调试记录回调
  * @returns {Object} AI SDK 工具对象
  */
@@ -159,11 +182,13 @@ export function createAskQuestionTool({
   resolveRefs,
   buildContext,
   hasFigure,
+  hasSceneText,
   onDebug,
 } = {}) {
   const resultsByCallId = new Map();
   const askedTexts = new Set();
   const remindedTexts = new Set();
+  const sceneRemindedTexts = new Set();
 
   const remember = (toolCallId, result) => {
     if (toolCallId) resultsByCallId.set(toolCallId, result);
@@ -212,6 +237,18 @@ export function createAskQuestionTool({
       ) {
         remindedTexts.add(checked.question);
         return remember(toolCallId, { status: 'rejected', reason: REJECT_NEEDS_FIGURE, message: NEEDS_FIGURE_MESSAGE });
+      }
+
+      // ── 5b. 场景可见：题干指代代码或前文场景，题干和本轮正文却都没有代码时退回一次；同样原样重提放行 ──
+      if (
+        typeof hasSceneText === 'function' &&
+        !sceneRemindedTexts.has(checked.question) &&
+        refersToScene(checked.question) &&
+        !checked.question.includes('`') &&
+        !hasSceneText()
+      ) {
+        sceneRemindedTexts.add(checked.question);
+        return remember(toolCallId, { status: 'rejected', reason: REJECT_NEEDS_SCENE, message: NEEDS_SCENE_MESSAGE });
       }
       askedTexts.add(checked.question);
 

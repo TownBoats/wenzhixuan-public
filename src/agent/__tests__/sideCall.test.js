@@ -215,6 +215,7 @@ test('generateStructured：取消、超时、请求失败分别返回', async ()
 
 test('浮窗材料：引用链接只留文字，片段截到 300 字', () => {
   assert.equal(stripReferenceLinks('见[闭包](#concept:closure)与[图](#ref:fig-abc123)'), '见闭包与图');
+  assert.equal(stripReferenceLinks('[AtomicInteger](#term:AtomicInteger) 用[自旋](#term)'), 'AtomicInteger 用自旋');
   assert.equal([...normalizeQuote('字'.repeat(400))].length, 300);
   assert.equal(normalizeQuote('  a \n\n b  '), 'a b');
 });

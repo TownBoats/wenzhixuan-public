@@ -3,6 +3,7 @@
  *
  * - 图的编号 `fig-xxxxxx` 由程序生成，随工具结果保存；「图 N」只是界面的显示编号
  * - 概念以 `concept:<id>` 引用，指向它最近一次成为当前概念的那一轮
+ * - 术语链接 `#term:名称` 不是引用目标，只在界面上打开浮窗解释这个词
  * - 引用只是定位标识，不含地址，也不会被执行
  */
 import { PLAN_TOOL_NAME, planFromToolOutput } from './learningPlan.js';
@@ -24,9 +25,54 @@ export function normalizeRef(value) {
   return FIGURE_RE.test(ref) || CONCEPT_RE.test(ref) ? ref : null;
 }
 
-/** 形如引用的链接，无论编号是否有效。 */
+/** 术语链接：`#term` 或 `#term:名称`，点开浮窗解释计划外的新术语（类名、API、名词）。 */
+const TERM_HREF_RE = /^#term(?::|$)/;
+const TERM_MAX_CHARS = 40;
+
+/** 形如引用（图、概念、术语）的链接，无论编号是否有效。 */
 export function isRefHref(href) {
-  return typeof href === 'string' && /^#(ref|concept):/.test(href);
+  return typeof href === 'string' && (/^#(ref|concept):/.test(href) || TERM_HREF_RE.test(href));
+}
+
+export function isTermHref(href) {
+  return typeof href === 'string' && TERM_HREF_RE.test(href);
+}
+
+/** 术语链接 → 术语名；地址里没写名称时用链接文字。不是术语链接或为空时返回 ''。 */
+export function termFromHref(href, label = '') {
+  if (!isTermHref(href)) return '';
+  let name = href.slice('#term'.length).replace(/^:/, '');
+  try {
+    name = decodeURIComponent(name);
+  } catch {
+    // 非法转义按原文
+  }
+  const text = (name.trim() || String(label ?? '')).replace(/\s+/g, ' ').trim();
+  return [...text].slice(0, TERM_MAX_CHARS).join('');
+}
+
+/**
+ * 模型偶尔把引用链接整个包进反引号（`` `[名](#concept:id)` ``），会被渲染成代码原文、链接失效。
+ * 渲染前去掉这层反引号；围栏代码块里的内容不动。
+ */
+export function unwrapCodedLinks(markdown) {
+  if (typeof markdown !== 'string' || !markdown.includes('`[')) return markdown;
+  let fence = null;
+  return markdown
+    .split('\n')
+    .map((line) => {
+      const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+      if (fence) {
+        if (marker && marker[0] === fence[0] && marker.length >= fence.length) fence = null;
+        return line;
+      }
+      if (marker) {
+        fence = marker;
+        return line;
+      }
+      return line.replace(/(`+)\s*(\[[^\]`\n]+\]\(#(?:ref|concept|term)(?::[^)`\s]*)?\))\s*\1(?!`)/g, '$2');
+    })
+    .join('\n');
 }
 
 /** 链接地址 → 引用；普通链接返回 null。 */

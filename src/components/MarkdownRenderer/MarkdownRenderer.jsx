@@ -4,7 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { Icon, cn } from '@/components/ui';
-import { isRefHref } from '../../agent/references.js';
+import { isRefHref, unwrapCodedLinks } from '../../agent/references.js';
 import { ReferenceLink } from '../References/References';
 import { MATH_REHYPE_PLUGINS, MATH_REMARK_PLUGINS, escapeCurrency } from '../../utils/markdownMath';
 
@@ -154,7 +154,7 @@ const MarkdownRenderer = ({
       skipHtml={false}
       unwrapDisallowed={false}
     >
-      {escapeCurrency(content)}
+      {escapeCurrency(unwrapCodedLinks(content))}
     </ReactMarkdown>
   );
 };
